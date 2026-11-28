@@ -1367,7 +1367,9 @@ const CORS_PROXY_BUILDERS = [
   u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
 ];
 
-let preferredHlsRouteIdx = 0; // Direct Kick CDN (index 0) for full-speed video chunks; Worker (index 1) for API & fallback
+let preferredManifestRouteIdx = 1; // Playlists (.m3u8) use Worker first so CORS never blocks manifest
+let preferredSegmentRouteIdx = 0;  // Video chunks (.ts) ALWAYS try direct Kick CDN (index 0) first for full 1080p60 speed
+let lastSegmentViaDirect = true;
 
 class HybridCorsLoader {
   constructor(config) {
@@ -1405,8 +1407,10 @@ class HybridCorsLoader {
     }
 
     const allCandidates = [context.url, ...CORS_PROXY_BUILDERS.map(fn => fn(context.url))];
-    const order = [preferredHlsRouteIdx, ...allCandidates.map((_, idx) => idx).filter(idx => idx !== preferredHlsRouteIdx)];
-    const stepTimeoutMs = isBinary ? 12000 : 5000;
+    const prefIdx = isBinary ? preferredSegmentRouteIdx : preferredManifestRouteIdx;
+    const order = isBinary
+      ? [0, ...[prefIdx, 1, 2, 3, 4].filter((v, i, a) => v !== 0 && a.indexOf(v) === i && v < allCandidates.length)]
+      : [prefIdx, ...allCandidates.map((_, idx) => idx).filter(idx => idx !== prefIdx)];
 
     for (const idx of order) {
       if (this.stats.aborted) return;
@@ -1414,12 +1418,13 @@ class HybridCorsLoader {
       const reqCtrl = new AbortController();
       const onParentAbort = () => reqCtrl.abort();
       this.ctrl.signal.addEventListener("abort", onParentAbort, { once: true });
+      const stepTimeoutMs = isBinary ? (idx === 0 ? 7000 : 12000) : 4500;
       const timeoutId = setTimeout(() => reqCtrl.abort(), stepTimeoutMs);
 
       try {
         const res = await fetch(targetUrl, {
           signal: reqCtrl.signal,
-          headers: idx === 0 ? reqHeaders : undefined
+          headers: idx === 0 && Object.keys(reqHeaders).length ? reqHeaders : undefined
         });
         clearTimeout(timeoutId);
         this.ctrl.signal.removeEventListener("abort", onParentAbort);
@@ -1429,7 +1434,8 @@ class HybridCorsLoader {
         if (isBinary) {
           const buf = await res.arrayBuffer();
           if (!buf || buf.byteLength === 0) continue;
-          preferredHlsRouteIdx = idx;
+          preferredSegmentRouteIdx = idx;
+          lastSegmentViaDirect = (idx === 0);
           const endTime = performance.now();
           this.stats.loading.first = firstByteTime;
           this.stats.loading.end = endTime;
@@ -1440,7 +1446,7 @@ class HybridCorsLoader {
         } else {
           const txt = await res.text();
           if (!txt || !txt.includes("#EXTM3U")) continue;
-          preferredHlsRouteIdx = idx;
+          preferredManifestRouteIdx = idx;
           const endTime = performance.now();
           this.stats.loading.first = firstByteTime;
           this.stats.loading.end = endTime;
@@ -1626,9 +1632,11 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
     const hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
+      startFragPrefetch: true,
       backBufferLength: 30,
-      maxBufferLength: 25,
-      maxMaxBufferLength: 45,
+      maxBufferLength: 30,
+      maxMaxBufferLength: 60,
+      maxBufferSize: 120 * 1000 * 1000,
       maxBufferHole: 0.5,
       fragLoadingTimeOut: 15000,
       manifestLoadingTimeOut: 10000,
@@ -1684,15 +1692,19 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
       });
     });
 
-    hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+    const refreshRouteBadge = () => {
       if (slotLoadTokens[i] !== token) return;
-      const lvl = hls.levels && hls.levels[data.level];
+      const lvl = hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel];
       if (lvl && lvl.height) {
         const fpsRaw = lvl.frameRate || (lvl.attrs && parseFloat(lvl.attrs["FRAME-RATE"])) || 0;
         const label = `${lvl.height}p${fpsRaw >= 50 ? "60" : ""}`;
-        updateSlotEngineControls(i, "hls", `⚡ ${label}`);
+        const routeTag = lastSegmentViaDirect ? "مباشر" : "وسيط";
+        updateSlotEngineControls(i, "hls", `⚡ ${label} • ${routeTag}`);
       }
-    });
+    };
+
+    hls.on(Hls.Events.LEVEL_SWITCHED, refreshRouteBadge);
+    hls.on(Hls.Events.FRAG_LOADED, refreshRouteBadge);
 
     let mediaRecoveryAttempts = 0;
     hls.on(Hls.Events.ERROR, (event, data) => {
