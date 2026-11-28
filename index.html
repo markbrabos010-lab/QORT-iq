@@ -1367,7 +1367,7 @@ const CORS_PROXY_BUILDERS = [
   u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
 ];
 
-let preferredHlsRouteIdx = 1; // Start directly on user's custom Cloudflare Worker (index 1)
+let preferredHlsRouteIdx = 0; // Direct Kick CDN (index 0) for full-speed video chunks; Worker (index 1) for API & fallback
 
 class HybridCorsLoader {
   constructor(config) {
@@ -1406,6 +1406,7 @@ class HybridCorsLoader {
 
     const allCandidates = [context.url, ...CORS_PROXY_BUILDERS.map(fn => fn(context.url))];
     const order = [preferredHlsRouteIdx, ...allCandidates.map((_, idx) => idx).filter(idx => idx !== preferredHlsRouteIdx)];
+    const stepTimeoutMs = isBinary ? 12000 : 5000;
 
     for (const idx of order) {
       if (this.stats.aborted) return;
@@ -1413,7 +1414,7 @@ class HybridCorsLoader {
       const reqCtrl = new AbortController();
       const onParentAbort = () => reqCtrl.abort();
       this.ctrl.signal.addEventListener("abort", onParentAbort, { once: true });
-      const timeoutId = setTimeout(() => reqCtrl.abort(), 3500);
+      const timeoutId = setTimeout(() => reqCtrl.abort(), stepTimeoutMs);
 
       try {
         const res = await fetch(targetUrl, {
@@ -1623,10 +1624,14 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
 
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({
-      enableWorker: false,
-      lowLatencyMode: true,
+      enableWorker: true,
+      lowLatencyMode: false,
       backBufferLength: 30,
-      maxBufferLength: 20,
+      maxBufferLength: 25,
+      maxMaxBufferLength: 45,
+      maxBufferHole: 0.5,
+      fragLoadingTimeOut: 15000,
+      manifestLoadingTimeOut: 10000,
       capLevelToPlayerSize: false,
       loader: HybridCorsLoader
     });
