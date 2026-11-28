@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>QORT Pro — بثوث Kick • تعدد الشاشات • تسجيل • كليبات</title>
+<title>QORT Pro — بثوث Kick • استوديو الكليبات • تعدد الشاشات</title>
 <link rel="manifest" id="pwaManifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -27,6 +27,7 @@
   --danger:#ff5a5a;
   --warn:#f59e0b;
   --radius:16px;
+  --chat-w:350px;
 }
 
 /* Themes */
@@ -62,6 +63,9 @@ body{
   min-height:100vh;
   transition:background .25s, color .25s;
 }
+body.resizing-chat{user-select:none;cursor:col-resize}
+body.resizing-chat iframe{pointer-events:none !important}
+
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-track{background:#090f0c}
 ::-webkit-scrollbar-thumb{background:#22382c;border-radius:10px}
@@ -89,7 +93,7 @@ body.oled .topbar{background:rgba(0,0,0,.92)}
   background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);
 }
 .tagline{font-size:12px;color:var(--muted)}
-.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 
 .theme-dots{display:flex;align-items:center;gap:6px;background:var(--panel);padding:5px 8px;border-radius:999px;border:1px solid var(--line)}
 .theme-dot{width:14px;height:14px;border-radius:50%;border:2px solid transparent;cursor:pointer;transition:.15s}
@@ -111,7 +115,7 @@ body.oled .topbar{background:rgba(0,0,0,.92)}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,45,45,.7)}50%{box-shadow:0 0 0 8px rgba(255,45,45,0)}}
 @keyframes pulseGreen{0%,100%{box-shadow:0 0 0 0 var(--accent-glow)}50%{box-shadow:0 0 0 8px transparent}}
 
-.wrap{max-width:1360px;margin:0 auto;padding:16px 16px 64px}
+.wrap{max-width:1380px;margin:0 auto;padding:16px 16px 64px}
 
 /* Theater Mode */
 body.theater .topbar,
@@ -119,7 +123,7 @@ body.theater .panel,
 body.theater .history-bar{display:none !important}
 body.theater .wrap{max-width:100%;padding:8px 10px 10px}
 body.theater .stage{height:calc(100vh - 82px)}
-body.theater .video-grid{aspect-ratio:auto;height:calc(100% - 42px)}
+body.theater .video-grid{aspect-ratio:auto;height:calc(100% - 44px)}
 body.theater .chat-card{height:100%}
 
 /* Controls & Search Autocomplete */
@@ -130,7 +134,7 @@ body.theater .chat-card{height:100%}
   border:1px solid var(--line); border-radius:var(--radius);
   padding:11px; box-shadow:0 10px 30px rgba(0,0,0,.45);
 }
-.search-input-wrap{position:relative;flex:1;min-width:230px;display:flex;align-items:center}
+.search-input-wrap{position:relative;flex:1;min-width:220px;display:flex;align-items:center}
 .search-input-wrap input[type="text"]{
   width:100%;padding:12px 15px;border-radius:12px;
   border:1px solid var(--line); background:#0a120e;color:var(--text);
@@ -160,13 +164,14 @@ body.theater .chat-card{height:100%}
 
 .btn{
   display:inline-flex;align-items:center;gap:6px;justify-content:center;
-  padding:10px 14px;border-radius:11px;
+  padding:10px 13px;border-radius:11px;
   border:1px solid transparent; background:var(--panel2);color:var(--text);
   font-weight:700;font-size:13.5px;font-family:inherit;
   cursor:pointer;transition:.18s;white-space:nowrap;
 }
 .btn:hover{transform:translateY(-1px)}
 .btn.sm{padding:6px 10px;font-size:12px;border-radius:9px}
+.btn.xs{padding:4px 8px;font-size:11.5px;border-radius:7px}
 .btn.primary{
   background:linear-gradient(135deg,var(--accent),var(--accent2));
   color:var(--accent-contrast);box-shadow:0 6px 20px var(--accent-glow);
@@ -180,21 +185,24 @@ body.theater .chat-card{height:100%}
 .btn.marker{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.45);color:#fbbf24}
 .btn.marker:hover{background:rgba(245,158,11,.24)}
 
-/* Layout Toggles & AutoClip Group */
+/* Layout Toggles & Inline Select Groups */
 .layout-toggles{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:11px;border:1px solid var(--line)}
 .layout-btn{
   background:transparent;border:0;color:var(--muted);
-  padding:7px 11px;border-radius:8px;cursor:pointer;
+  padding:7px 10px;border-radius:8px;cursor:pointer;
   font-size:12px;font-weight:700;font-family:inherit;transition:.2s;
 }
 .layout-btn.active{background:var(--panel2);color:var(--accent)}
 
-.autoclip-group{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:2px}
-.autoclip-group select{
-  background:transparent;border:0;color:var(--muted);font-family:inherit;font-size:12px;font-weight:700;
-  padding:6px 6px;outline:none;cursor:pointer;
+.inline-group{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:2px}
+.inline-group select,
+.clean-select{
+  background:#0a120e;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:12px;font-weight:700;
+  padding:6px 8px;border-radius:9px;outline:none;cursor:pointer;
 }
-.autoclip-group select option{background:#0f1713;color:var(--text)}
+.inline-group select{background:transparent;border:0;color:var(--muted);padding:6px 6px}
+.inline-group select option,
+.clean-select option{background:#0f1713;color:var(--text)}
 
 /* Watch History Strip */
 .history-bar{
@@ -210,17 +218,33 @@ body.theater .chat-card{height:100%}
 }
 .hist-chip:hover{border-color:var(--accent);color:var(--accent)}
 
-/* Stage & Smart Multi-Stream */
-.stage{display:grid;grid-template-columns:1fr 350px;gap:14px;margin-top:14px;align-items:stretch}
+/* Stage, Resizer & Multi-Stream */
+.stage{
+  display:grid;
+  grid-template-columns:1fr 10px var(--chat-w);
+  gap:4px;
+  margin-top:14px;
+  align-items:stretch;
+}
 .stage.no-chat{grid-template-columns:1fr}
+.stage.no-chat .chat-resizer{display:none}
 .stage-main{display:flex;flex-direction:column;min-width:0}
+
+.chat-resizer{
+  display:flex;align-items:center;justify-content:center;
+  cursor:col-resize;border-radius:8px;transition:background .15s;
+}
+.chat-resizer::after{
+  content:"";width:3px;height:48px;border-radius:99px;background:var(--line);transition:.15s;
+}
+.chat-resizer:hover::after,
+body.resizing-chat .chat-resizer::after{background:var(--accent);height:80px}
 
 .video-grid{
   display:grid;gap:8px;width:100%;aspect-ratio:16/9;
-  background:#000;border:1px solid var(--line);border-radius:var(--radius);
+  background:#000;border:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0;
   overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.6);position:relative;
 }
-/* Proper aspect ratios per layout so 2-screen is never squished */
 .video-grid.layout-1{grid-template-columns:1fr;aspect-ratio:16/9}
 .video-grid.layout-2{grid-template-columns:1fr 1fr;aspect-ratio:32/10;min-height:420px}
 .video-grid.layout-spotlight{
@@ -239,6 +263,16 @@ body.theater .chat-card{height:100%}
 .video-slot.drag-over{border-color:#18fcd6;box-shadow:inset 0 0 0 2px #18fcd6}
 .video-slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 
+/* Sync Hold Overlay */
+.sync-hold-overlay{
+  position:absolute;inset:0;z-index:12;
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:radial-gradient(circle at center, rgba(15,23,19,.95), rgba(5,8,6,.98));
+  color:var(--text);text-align:center;padding:16px;
+}
+.sync-hold-overlay.show{display:flex}
+.sync-hold-timer{font-size:22px;font-weight:900;color:var(--accent);font-variant-numeric:tabular-nums}
+
 /* Empty slot placeholder */
 .slot-empty{
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
@@ -256,7 +290,7 @@ body.theater .chat-card{height:100%}
   position:absolute;top:8px;right:8px;left:8px;z-index:15;
   display:flex;align-items:center;justify-content:space-between;gap:6px;
   padding:5px 9px;border-radius:10px;
-  background:rgba(7,11,9,.85);backdrop-filter:blur(8px);
+  background:rgba(7,11,9,.86);backdrop-filter:blur(8px);
   border:1px solid rgba(255,255,255,.1);
   opacity:0;transform:translateY(-4px);transition:.18s;pointer-events:none;
 }
@@ -266,7 +300,7 @@ body.theater .chat-card{height:100%}
   font-size:12px;font-weight:800;color:var(--accent);
   display:flex;align-items:center;gap:6px;cursor:grab;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.slot-actions{display:flex;align-items:center;gap:4px}
+.slot-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .slot-btn{
   background:rgba(255,255,255,.07);border:0;color:var(--text);
   padding:4px 7px;border-radius:6px;font-size:11px;font-weight:700;
@@ -277,15 +311,28 @@ body.theater .chat-card{height:100%}
 
 .video-foot{
   display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
-  padding:10px 14px;background:linear-gradient(180deg,#0d1611,#0a120e);
+  padding:9px 14px;background:linear-gradient(180deg,#0d1611,#0a120e);
   border:1px solid var(--line);border-top:0;border-radius:0 0 var(--radius) var(--radius);
   font-size:13px;color:var(--muted);
 }
-.foot-actions{display:flex;align-items:center;gap:8px}
+.foot-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+
+/* Stream Sync Bar */
+.sync-bar{
+  display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-top:8px;padding:9px 12px;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:12.5px;
+}
+.sync-bar.show{display:flex}
+.sync-slots-list{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sync-chip{
+  display:inline-flex;align-items:center;gap:5px;
+  background:var(--panel2);border:1px solid var(--line);padding:4px 8px;border-radius:9px;
+}
 
 /* Multi-Chat Card & Tabs */
 .chat-card{
-  display:flex;flex-direction:column;
+  display:flex;flex-direction:column;min-width:0;
   background:#050806;border:1px solid var(--line);border-radius:var(--radius);
   overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.6);min-height:360px;
 }
@@ -423,7 +470,7 @@ body.theater .chat-card{height:100%}
 }
 .modal.show{display:flex}
 .modal-card{
-  width:100%;max-width:860px;max-height:92vh;overflow:auto;
+  width:100%;max-width:880px;max-height:92vh;overflow:auto;
   background:linear-gradient(180deg,#101a15,#0a120e);
   border:1px solid #26382f;border-radius:18px;
   padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.85);
@@ -436,12 +483,19 @@ body.theater .chat-card{height:100%}
   transition:.15s;font-family:inherit;
 }
 .icon-btn:hover{border-color:var(--danger);color:var(--danger)}
-.modal video{width:100%;border-radius:12px;background:#000;display:block;max-height:44vh}
+.modal video{width:100%;border-radius:12px;background:#000;display:block;max-height:42vh}
 
 .editor-quick-bar{
   display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   margin-top:10px;padding:8px 10px;background:#0a120e;border:1px solid var(--line);border-radius:12px;
 }
+.social-export-bar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin-top:8px;padding:9px 12px;background:rgba(20,31,25,.6);border:1px solid var(--line);border-radius:12px;
+  font-size:12.5px;
+}
+.social-export-bar label.lbl{color:var(--muted);font-weight:700}
+
 .markers-strip{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .marker-pin{
   background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.45);color:#fbbf24;
@@ -449,7 +503,7 @@ body.theater .chat-card{height:100%}
 }
 .marker-pin:hover{background:#f59e0b;color:#000}
 
-.trim-wrap{margin:14px 0}
+.trim-wrap{margin:12px 0}
 .trim-track{
   position:relative;height:14px;border-radius:8px;background:#0a120e;
   border:1px solid var(--line);overflow:hidden;margin-bottom:12px;
@@ -484,10 +538,31 @@ input[type=range]::-webkit-slider-thumb{
 .modal-foot input[type=text]:focus{border-color:var(--accent)}
 .wm-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
 
+/* Montage Modal */
+.montage-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}
+.montage-box{background:#0a120e;border:1px solid var(--line);border-radius:12px;padding:12px;max-height:340px;overflow-y:auto}
+.montage-box h4{margin:0 0 10px;font-size:13.5px;color:var(--accent)}
+.m-row{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;margin-bottom:7px;font-size:12.5px;
+}
+.m-row-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;font-weight:700}
+
+/* Stats Modal */
+.stats-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.stat-tile{background:#0a120e;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+.stat-val{font-size:21px;font-weight:900;color:var(--accent);margin-bottom:4px}
+.stat-lbl{font-size:12px;color:var(--muted)}
+.top-st-row{margin-bottom:12px}
+.top-st-head{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:5px}
+.top-st-bar{height:8px;background:#0a120e;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+.top-st-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px}
+
 /* Hotkeys table */
-.hk-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.hk-item{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:#0a120e;border:1px solid var(--line);border-radius:10px;font-size:13px}
-kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border-radius:6px;font-family:monospace;color:var(--accent);font-weight:700}
+.hk-list{display:grid;grid-template-columns:1fr;gap:8px}
+.hk-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#0a120e;border:1px solid var(--line);border-radius:10px;font-size:13px}
+kbd{background:var(--panel2);border:1px solid var(--line);padding:4px 10px;border-radius:6px;font-family:monospace;color:var(--accent);font-weight:700;direction:ltr}
+.hk-item.listening{border-color:var(--warn);background:rgba(245,158,11,.08)}
 
 /* Busy + Toast */
 .busy{
@@ -514,18 +589,20 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
 
 @media (max-width:960px){
   .stage{grid-template-columns:1fr}
+  .chat-resizer{display:none}
   .chat-card{min-height:390px}
   .video-grid.layout-2{grid-template-columns:1fr;aspect-ratio:16/18;min-height:auto}
   .video-grid.layout-spotlight{grid-template-columns:1fr;grid-template-rows:auto;aspect-ratio:16/16}
   .video-grid.layout-spotlight .video-slot:first-child{grid-row:auto;grid-column:auto}
   body.sticky-mobile .stage-main{position:sticky;top:54px;z-index:45;background:var(--bg);padding-bottom:6px}
+  .montage-grid{grid-template-columns:1fr}
+  .stats-summary{grid-template-columns:1fr}
 }
 @media (max-width:580px){
   .logo{font-size:20px} .tagline{display:none}
   .search-input-wrap{min-width:100%}
   .btn{flex:1}
   .layout-toggles{width:100%;justify-content:space-between}
-  .hk-list{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -535,7 +612,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
   <div class="brand">
     <div class="logo">QORT</div>
     <span class="badge-pro">PRO</span>
-    <div class="tagline">بثوث Kick • تعدد الشاشات • Auto-Clip • محرر كليبات</div>
+    <div class="tagline">بثوث Kick • استوديو الكليبات • تعدد الشاشات</div>
   </div>
   <div class="top-actions">
     <div class="theme-dots" title="تغيير الثيم">
@@ -546,7 +623,8 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
       <button class="oled-btn" id="oledBtn" onclick="toggleOled()">OLED</button>
     </div>
     <button class="btn ghost sm" id="notifBtn" onclick="toggleNotifications()" title="إشعارات البث المباشر">🔔 الإشعارات</button>
-    <button class="btn ghost sm" onclick="document.getElementById('hotkeysModal').classList.add('show')" title="اختصارات لوحة المفاتيح">⌨️</button>
+    <button class="btn ghost sm" onclick="openStatsModal()" title="إحصائيات المشاهدة والكليبات">📊 الإحصائيات</button>
+    <button class="btn ghost sm" onclick="openHotkeysModal()" title="تخصيص اختصارات لوحة المفاتيح">⌨️</button>
     <div class="rec-pill" id="recPill"><span class="dot"></span><span id="recPillText">جاهز</span></div>
   </div>
 </header>
@@ -572,12 +650,12 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
     <button class="btn ghost" id="toggleChatBtn" onclick="toggleChat()">💬 إخفاء الشات</button>
     <button class="btn ghost" id="theaterBtn" onclick="toggleTheater()">🖥️ مسرح</button>
 
-    <!-- التسجيل و العلامات -->
+    <!-- التسجيل والعلامات -->
     <button class="btn rec" id="recBtn" onclick="toggleRecording()">● تسجيل</button>
     <button class="btn marker" id="markerBtn" onclick="addMomentMarker()" style="display:none;">🚩 لحظة</button>
 
     <!-- Auto-Clip المطور مع اختيار المدة -->
-    <div class="autoclip-group">
+    <div class="inline-group">
       <button class="btn ghost" id="autoClipBtn" style="border:0" onclick="toggleAutoClip()">⏺ Auto-Clip</button>
       <select id="autoClipDur" onchange="changeAutoClipDuration()" title="مدة الحفظ التلقائي">
         <option value="15">15s</option>
@@ -597,18 +675,40 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
     <div id="historyChips" style="display:flex;gap:6px;"></div>
   </div>
 
-  <!-- المشغل + الشات -->
+  <!-- المشغل + مقبض تغيير العرض + الشات -->
   <section class="stage" id="stage">
     <div class="stage-main">
       <div class="video-grid layout-1" id="videoGrid"></div>
       <div class="video-foot">
         <span id="nowPlaying">لم يتم اختيار قناة بعد — اختر ستريمر أو اكتب اسمه بالأعلى</span>
         <div class="foot-actions">
-          <button class="btn ghost sm" id="stickyMobileBtn" onclick="toggleStickyMobile()" style="display:none;">📌 تثبيت المشغل</button>
+          <!-- Auto-DJ Controls -->
+          <div class="inline-group" id="autoDjWrap" style="display:none;" title="التبديل التلقائي بين الشاشات في وضع التركيز">
+            <button class="btn ghost xs" id="autoDjBtn" style="border:0" onclick="toggleAutoDJ()">🎛️ Auto-DJ</button>
+            <select id="autoDjSec" onchange="restartAutoDJIfOn()">
+              <option value="30">30s</option>
+              <option value="60" selected>60s</option>
+              <option value="120">2m</option>
+            </select>
+          </div>
+          <button class="btn ghost xs" id="syncBarToggleBtn" onclick="toggleSyncBar()" style="display:none;">⏱️ مزامنة البثوث</button>
+          <button class="btn ghost xs" id="stickyMobileBtn" onclick="toggleStickyMobile()" style="display:none;">📌 تثبيت المشغل</button>
           <span class="live" id="liveState" style="color:var(--accent);font-weight:800"></span>
         </div>
       </div>
+
+      <!-- شريط مزامنة البثوث (Stream Sync Helper) -->
+      <div class="sync-bar" id="syncBar">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="color:var(--accent)">⏱️ مُزامِن البثوث:</strong>
+          <div class="sync-slots-list" id="syncSlotsList"></div>
+        </div>
+        <button class="btn ghost xs" onclick="syncReloadAll()">🔄 تحديث الكل معاً</button>
+      </div>
     </div>
+
+    <!-- مقبض سحب عرض الشات -->
+    <div class="chat-resizer" id="chatResizer" title="اسحب لتغيير عرض الشات • نقرتين لإعادة الضبط"></div>
 
     <div class="chat-card" id="chatBox">
       <div class="chat-tabs" id="chatTabs">
@@ -650,6 +750,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
     <div class="panel-head">
       <h2>🎞️ مكتبة الكليبات</h2>
       <div class="panel-tools">
+        <button class="btn ghost sm" onclick="openMontageModal()">🎬 صانع المونتاج</button>
         <input type="text" class="clips-filter" id="clipsFilter" placeholder="🔍 تصفية بالاسم أو الستريمر..." oninput="renderClips()">
         <span style="font-size:12px;color:var(--muted)" id="clipsCount">0 كليب • 0 MB</span>
       </div>
@@ -658,26 +759,52 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
   </section>
 </main>
 
-<!-- مودال محرر الكليب -->
+<!-- مودال محرر الكليب المطور -->
 <div class="modal" id="editorModal">
   <div class="modal-card">
     <div class="modal-head">
-      <h3>✂️ محرر الكليبات الاحترافي</h3>
+      <h3>✂️ استوديو الكليبات والتصدير</h3>
       <button class="icon-btn" onclick="closeEditor()">✕</button>
     </div>
     <video id="editorVideo" controls playsinline></video>
 
     <div class="editor-quick-bar">
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <div style="display:flex;gap:5px;flex-wrap:wrap">
         <button class="btn ghost sm" onclick="nudgeTime(-5)">⏪ -5s</button>
         <button class="btn ghost sm" onclick="nudgeTime(-1)">◀ -1s</button>
         <button class="btn ghost sm" onclick="nudgeTime(1)">+1s ▶</button>
         <button class="btn ghost sm" onclick="nudgeTime(5)">+5s ⏩</button>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn ghost sm" onclick="setStartFromPlayhead()">[ تعيين البداية هنا</button>
-        <button class="btn ghost sm" onclick="setEndFromPlayhead()">تعيين النهاية هنا ]</button>
+      <div style="display:flex;gap:5px;flex-wrap:wrap">
+        <button class="btn ghost sm" onclick="setStartFromPlayhead()">[ بداية</button>
+        <button class="btn ghost sm" onclick="setEndFromPlayhead()">نهاية ]</button>
+        <button class="btn ghost sm" onclick="grabHighResFrame()" title="التقاط صورة PNG من الإطار الحالي">📸 صورة PNG</button>
       </div>
+    </div>
+
+    <!-- خيارات السوشيال ميديا 9:16 والسرعة -->
+    <div class="social-export-bar">
+      <label class="lbl">📐 مقاس التصدير:</label>
+      <select class="clean-select" id="exportAspect" onchange="onAspectChange()">
+        <option value="16:9">16:9 (أفقي أصلي)</option>
+        <option value="9:16-blur">9:16 عمودي TikTok/Reels (خلفية ضبابية)</option>
+        <option value="9:16-split">9:16 عمودي تقسيم (فيس كام بالأعلى + لعب)</option>
+      </select>
+
+      <select class="clean-select" id="camCorner" style="display:none;" title="موقع كاميرا الستريمر في الفيديو">
+        <option value="top-right">كاميرا: أعلى اليمين</option>
+        <option value="top-left">كاميرا: أعلى اليسار</option>
+        <option value="bottom-right">كاميرا: أسفل اليمين</option>
+        <option value="bottom-left">كاميرا: أسفل اليسار</option>
+      </select>
+
+      <label class="lbl" style="margin-right:auto">⚡ السرعة:</label>
+      <select class="clean-select" id="clipSpeed" onchange="onSpeedChange()">
+        <option value="0.5">0.5x (Slow-Mo)</option>
+        <option value="1" selected>1x (عادي)</option>
+        <option value="1.5">1.5x (سريع)</option>
+        <option value="2">2x (سريع جداً)</option>
+      </select>
     </div>
 
     <div class="markers-strip" id="editorMarkers"></div>
@@ -699,9 +826,34 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
     <div class="modal-foot">
       <input type="text" id="clipName" placeholder="اسم الكليب (اختياري)">
       <label class="wm-check"><input type="checkbox" id="addWatermark"> علامة QORT المائية</label>
-      <button class="btn ghost" onclick="previewSegment()">▶ معاينة القص</button>
+      <button class="btn ghost" onclick="previewSegment()">▶ معاينة</button>
       <button class="btn primary" onclick="saveClip(false)">💾 حفظ في المكتبة</button>
-      <button class="btn ghost" onclick="saveClip(true)">⬇ تحميل مباشر</button>
+      <button class="btn ghost" onclick="saveClip(true)">⬇ تحميل</button>
+    </div>
+  </div>
+</div>
+
+<!-- مودال صانع المونتاج (Montage Builder) -->
+<div class="modal" id="montageModal" onclick="if(event.target===this)closeMontageModal()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>🎬 صانع المونتاج — دمج عدة كليبات في فيديو واحد</h3>
+      <button class="icon-btn" onclick="closeMontageModal()">✕</button>
+    </div>
+    <div class="montage-grid">
+      <div class="montage-box">
+        <h4>1️⃣ اختر الكليبات من مكتبتك</h4>
+        <div id="montageAvailable"></div>
+      </div>
+      <div class="montage-box">
+        <h4>2️⃣ ترتيب المونتاج (<span id="montageTotalDur">0:00</span>)</h4>
+        <div id="montageSelected"></div>
+      </div>
+    </div>
+    <div class="modal-foot" style="margin-top:14px">
+      <input type="text" id="montageTitle" placeholder="عنوان المونتاج (مثال: أفضل لقطات الأسبوع)">
+      <label class="wm-check"><input type="checkbox" id="montageWatermark"> علامة QORT المائية</label>
+      <button class="btn primary" onclick="buildMontage()">✨ دمج وحفظ المونتاج</button>
     </div>
   </div>
 </div>
@@ -723,20 +875,47 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
   </div>
 </div>
 
-<!-- مودال الاختصارات -->
-<div class="modal" id="hotkeysModal" onclick="if(event.target===this)closeHotkeys()">
-  <div class="modal-card" style="max-width:540px">
+<!-- مودال الإحصائيات الشخصية -->
+<div class="modal" id="statsModal" onclick="if(event.target===this)closeStatsModal()">
+  <div class="modal-card" style="max-width:600px">
     <div class="modal-head">
-      <h3>⌨️ اختصارات لوحة المفاتيح</h3>
+      <h3>📊 إحصائيات المشاهدة والكليبات</h3>
+      <button class="icon-btn" onclick="closeStatsModal()">✕</button>
+    </div>
+    <div class="stats-summary">
+      <div class="stat-tile">
+        <div class="stat-val" id="statTotalWatch">0m</div>
+        <div class="stat-lbl">إجمالي وقت المشاهدة</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-val" id="statClipsCount">0</div>
+        <div class="stat-lbl">الكليبات المحفوظة</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-val" id="statClipsDur">0:00</div>
+        <div class="stat-lbl">مدة الكليبات الكلية</div>
+      </div>
+    </div>
+    <h4 style="margin:0 0 10px;font-size:14px;color:var(--accent)">🏆 أكثر 3 ستريمرز مشاهدة</h4>
+    <div id="topWatchedList"></div>
+    <div class="modal-foot" style="justify-content:space-between;margin-top:16px">
+      <button class="btn ghost sm" style="color:var(--danger);border-color:rgba(255,90,90,.3)" onclick="resetWatchStats()">🗑️ تصفير الإحصائيات</button>
+      <button class="btn primary sm" onclick="closeStatsModal()">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<!-- مودال تخصيص الاختصارات -->
+<div class="modal" id="hotkeysModal" onclick="if(event.target===this)closeHotkeys()">
+  <div class="modal-card" style="max-width:580px">
+    <div class="modal-head">
+      <h3>⌨️ تخصيص اختصارات لوحة المفاتيح</h3>
       <button class="icon-btn" onclick="closeHotkeys()">✕</button>
     </div>
-    <div class="hk-list">
-      <div class="hk-item"><span>بدء / إيقاف التسجيل</span><kbd>Alt + R</kbd></div>
-      <div class="hk-item"><span>حفظ Auto-Clip فوري</span><kbd>Alt + C</kbd></div>
-      <div class="hk-item"><span>إضافة علامة لحظة</span><kbd>Alt + K</kbd></div>
-      <div class="hk-item"><span>إخفاء / إظهار الشات</span><kbd>Alt + H</kbd></div>
-      <div class="hk-item"><span>وضع المسرح (Theater)</span><kbd>Alt + T</kbd></div>
-      <div class="hk-item"><span>إغلاق النوافذ</span><kbd>Esc</kbd></div>
+    <div class="hk-list" id="hotkeysList"></div>
+    <div class="modal-foot" style="justify-content:space-between;margin-top:14px">
+      <button class="btn ghost sm" onclick="resetKeybinds()">↺ استعادة الافتراضي</button>
+      <button class="btn primary sm" onclick="closeHotkeys()">تم</button>
     </div>
   </div>
 </div>
@@ -774,18 +953,28 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border
 // --- Global State ---
 const topStreamers = ["Fahad", "SXB", "xEiD", "ABOKYAN", "xQc", "AdinRoss", "Amouranth", "Hikaru", "WestCOL", "bo3of", "oPiiLz", "abuswe7l"];
 let currentLayout = 1; // 1 | 2 | 'spotlight' | 4
-let activeChannels = []; // array of channel strings or null per slot
+let activeChannels = [];
 let selectedSlot = 0;
 let activeChatIndex = 0;
 let isSplitChat = false;
 let isChatVisible = true;
 let isTheater = false;
-let streamerCache = {}; // { lowerName: { isLive, viewers, title, avatar, category } }
-let prevLiveState = {}; // track transitions to LIVE for notifications
+let streamerCache = {};
+let prevLiveState = {};
 let notificationsEnabled = localStorage.getItem("qort_notif") === "1";
+
+// Sync hold timers per slot
+let slotHoldState = {}; // { idx: { heldAt, timeoutId, intervalId } }
+let isSyncBarOpen = false;
+
+// Auto-DJ state
+let autoDjTimer = null;
+let autoDjCountdown = 60;
+let autoDjPointer = 1;
 
 document.addEventListener("DOMContentLoaded", () => {
   restoreSettings();
+  initChatResizer();
   buildSlotsDOM();
   syncAllSlots();
   renderHistory();
@@ -795,6 +984,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderClips();
   refreshAllStatuses(false);
   setInterval(() => refreshAllStatuses(false), 60000);
+  setInterval(trackWatchSecondsTick, 10000);
   if (window.innerWidth <= 960) document.getElementById("stickyMobileBtn").style.display = "inline-flex";
 });
 
@@ -855,6 +1045,10 @@ function restoreSettings() {
     document.body.classList.add("oled");
     document.getElementById("oledBtn").classList.add("active");
   }
+  const savedChatW = parseInt(localStorage.getItem("qort_chat_w") || "0", 10);
+  if (savedChatW >= 260 && savedChatW <= 650) {
+    document.documentElement.style.setProperty("--chat-w", savedChatW + "px");
+  }
   if (notificationsEnabled) {
     document.getElementById("notifBtn").classList.add("active");
     document.getElementById("notifBtn").textContent = "🔔 مفعّلة";
@@ -878,11 +1072,45 @@ function restoreSettings() {
   } catch (e) {}
 }
 
-// --- 1. Smart Multi-Stream (No-Reload Switching, Drag&Drop, Per-Slot Controls) ---
+// --- Resizable Chat Handle ---
+function initChatResizer() {
+  const resizer = document.getElementById("chatResizer");
+  const stage = document.getElementById("stage");
+  let dragging = false;
+
+  const onMove = clientX => {
+    if (!dragging) return;
+    const rect = stage.getBoundingClientRect();
+    // In RTL, chat-card is on the LEFT edge of stage, so width = clientX - rect.left
+    const newW = Math.max(260, Math.min(650, Math.round(clientX - rect.left)));
+    document.documentElement.style.setProperty("--chat-w", newW + "px");
+    localStorage.setItem("qort_chat_w", String(newW));
+  };
+
+  resizer.addEventListener("mousedown", e => {
+    e.preventDefault();
+    dragging = true;
+    document.body.classList.add("resizing-chat");
+  });
+  window.addEventListener("mousemove", e => onMove(e.clientX));
+  window.addEventListener("mouseup", () => {
+    if (dragging) {
+      dragging = false;
+      document.body.classList.remove("resizing-chat");
+    }
+  });
+  resizer.addEventListener("dblclick", () => {
+    document.documentElement.style.setProperty("--chat-w", "350px");
+    localStorage.setItem("qort_chat_w", "350");
+    toast("تمت إعادة عرض الشات للوضع الافتراضي");
+  });
+}
+
+// --- 1. Smart Multi-Stream, Stream Sync & Auto-DJ ---
 function getSlotCount(layout) {
   if (layout === 1) return 1;
   if (layout === 2) return 2;
-  return 4; // 'spotlight' or 4
+  return 4;
 }
 
 function setLayout(layout) {
@@ -909,13 +1137,8 @@ function buildSlotsDOM() {
     slot.draggable = true;
 
     slot.addEventListener("click", () => selectSlot(i));
-    slot.addEventListener("dragstart", e => {
-      e.dataTransfer.setData("text/plain", String(i));
-    });
-    slot.addEventListener("dragover", e => {
-      e.preventDefault();
-      slot.classList.add("drag-over");
-    });
+    slot.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", String(i)));
+    slot.addEventListener("dragover", e => { e.preventDefault(); slot.classList.add("drag-over"); });
     slot.addEventListener("dragleave", () => slot.classList.remove("drag-over"));
     slot.addEventListener("drop", e => {
       e.preventDefault();
@@ -929,9 +1152,17 @@ function buildSlotsDOM() {
         <div class="slot-title" title="اسحب لتبديل مكان الشاشة">⠿ <span class="slot-ch-name">شاشة ${i + 1}</span></div>
         <div class="slot-actions">
           <button class="slot-btn" onclick="event.stopPropagation(); switchChatTo(${i})" title="عرض شات هذه القناة">💬 شات</button>
-          <button class="slot-btn" onclick="event.stopPropagation(); promoteToMain(${i})" title="تثبيت كشاشة رئيسية">⭐ رئيسية</button>
+          <button class="slot-btn" onclick="event.stopPropagation(); holdSlotForSync(${i})" title="تجميد البث لمطابقة التوقيت مع الشاشات الأخرى">⏸ مزامنة</button>
+          <button class="slot-btn" onclick="event.stopPropagation(); promoteToMain(${i})" title="تثبيت كشاشة رئيسية">⭐</button>
           <button class="slot-btn" onclick="event.stopPropagation(); expandSlot(${i})" title="ملء الشاشة">⛶</button>
           <button class="slot-btn del" onclick="event.stopPropagation(); removeSlot(${i})" title="إغلاق هذه الشاشة">✕</button>
+        </div>
+      </div>
+      <div class="sync-hold-overlay" id="syncOverlay-${i}" onclick="event.stopPropagation()">
+        <div style="font-size:13px;color:var(--muted)">⏸ تم تثبيت <strong style="color:var(--text)" class="hold-ch-label"></strong> لمزامنة التوقيت</div>
+        <div class="sync-hold-timer" id="syncTimer-${i}">0.0s</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button class="btn primary sm" onclick="releaseSlotSync(${i})">▶ استئناف الآن (مطابقة التوقيت)</button>
         </div>
       </div>
       <div class="slot-empty" onclick="event.stopPropagation(); focusSearchForSlot(${i})">
@@ -957,17 +1188,22 @@ function syncAllSlots() {
     const empty = slot.querySelector(".slot-empty");
     const bar = slot.querySelector(".slot-bar");
     const nameSpan = slot.querySelector(".slot-ch-name");
+    const holdLabel = slot.querySelector(".hold-ch-label");
 
     if (ch) {
       nameSpan.textContent = ch;
+      if (holdLabel) holdLabel.textContent = ch;
       bar.style.display = "";
       empty.style.display = "none";
-      iframe.style.display = "block";
-      if (iframe.dataset.loaded !== ch) {
-        iframe.src = buildEmbedUrl(ch);
-        iframe.dataset.loaded = ch;
+      if (!slotHoldState[i]) {
+        iframe.style.display = "block";
+        if (iframe.dataset.loaded !== ch) {
+          iframe.src = buildEmbedUrl(ch);
+          iframe.dataset.loaded = ch;
+        }
       }
     } else {
+      releaseSlotSync(i, true);
       nameSpan.textContent = `شاشة ${i + 1}`;
       bar.style.display = "none";
       empty.style.display = "flex";
@@ -980,16 +1216,186 @@ function syncAllSlots() {
   });
 
   updateNowPlayingFooter();
+  updateMultiStreamTools();
   syncChatTabs();
 }
 
 function buildEmbedUrl(rawInput) {
-  // Support Kick Clip or VOD URLs as well as standard channel names
   const clipMatch = rawInput.match(/kick\.com\/[^/?#]+\?clip=([a-zA-Z0-9_-]+)/i) || rawInput.match(/kick\.com\/clips\/([a-zA-Z0-9_-]+)/i);
   if (clipMatch) return `https://player.kick.com/clips/${clipMatch[1]}`;
   const vodMatch = rawInput.match(/kick\.com\/video\/([a-zA-Z0-9_-]+)/i);
   if (vodMatch) return `https://player.kick.com/video/${vodMatch[1]}`;
   return `https://player.kick.com/${encodeURIComponent(rawInput)}`;
+}
+
+// Stream Sync Helper Functions
+function toggleSyncBar() {
+  isSyncBarOpen = !isSyncBarOpen;
+  document.getElementById("syncBar").classList.toggle("show", isSyncBarOpen);
+}
+
+function updateMultiStreamTools() {
+  const needed = getSlotCount(currentLayout);
+  const visibleCount = activeChannels.slice(0, needed).filter(Boolean).length;
+  const showTools = visibleCount >= 2;
+  document.getElementById("autoDjWrap").style.display = showTools ? "inline-flex" : "none";
+  document.getElementById("syncBarToggleBtn").style.display = showTools ? "inline-flex" : "none";
+  if (!showTools) {
+    if (autoDjTimer) stopAutoDJ();
+    document.getElementById("syncBar").classList.remove("show");
+  }
+  renderSyncSlotsList();
+}
+
+function renderSyncSlotsList() {
+  const list = document.getElementById("syncSlotsList");
+  if (!list) return;
+  const needed = getSlotCount(currentLayout);
+  list.innerHTML = "";
+  for (let i = 0; i < needed; i++) {
+    const ch = activeChannels[i];
+    if (!ch) continue;
+    const isHeld = !!slotHoldState[i];
+    const chip = document.createElement("div");
+    chip.className = "sync-chip";
+    chip.innerHTML = `
+      <span style="font-weight:800;color:var(--text)">${escapeHtml(ch)}</span>
+      ${isHeld
+        ? `<button class="btn primary xs" onclick="releaseSlotSync(${i})">▶ استئناف</button>`
+        : `<button class="btn ghost xs" onclick="holdSlotForSync(${i})">⏸ تثبيت</button>
+           <button class="btn ghost xs" onclick="holdSlotForSync(${i}, 2)">+2s</button>
+           <button class="btn ghost xs" onclick="holdSlotForSync(${i}, 5)">+5s</button>`}
+    `;
+    list.appendChild(chip);
+  }
+}
+
+function holdSlotForSync(i, autoReleaseSec = 0) {
+  const ch = activeChannels[i];
+  if (!ch) return;
+  releaseSlotSync(i, true);
+
+  const slot = document.querySelectorAll("#videoGrid .video-slot")[i];
+  const iframe = slot.querySelector("iframe");
+  const overlay = document.getElementById(`syncOverlay-${i}`);
+  const timerEl = document.getElementById(`syncTimer-${i}`);
+
+  iframe.src = "about:blank";
+  iframe.dataset.loaded = "";
+  iframe.style.display = "none";
+  overlay.classList.add("show");
+
+  const heldAt = Date.now();
+  const intervalId = setInterval(() => {
+    const elapsed = ((Date.now() - heldAt) / 1000).toFixed(1);
+    if (autoReleaseSec > 0) {
+      const rem = Math.max(0, autoReleaseSec - parseFloat(elapsed)).toFixed(1);
+      timerEl.textContent = `استئناف تلقائي خلال ${rem}s`;
+    } else {
+      timerEl.textContent = `${elapsed}s`;
+    }
+  }, 100);
+
+  let timeoutId = null;
+  if (autoReleaseSec > 0) {
+    timeoutId = setTimeout(() => releaseSlotSync(i), autoReleaseSec * 1000);
+  }
+
+  slotHoldState[i] = { heldAt, intervalId, timeoutId };
+  renderSyncSlotsList();
+}
+
+function releaseSlotSync(i, silent = false) {
+  const st = slotHoldState[i];
+  if (st) {
+    clearInterval(st.intervalId);
+    if (st.timeoutId) clearTimeout(st.timeoutId);
+    delete slotHoldState[i];
+  }
+  const overlay = document.getElementById(`syncOverlay-${i}`);
+  if (overlay) overlay.classList.remove("show");
+
+  if (!silent && activeChannels[i]) {
+    const slot = document.querySelectorAll("#videoGrid .video-slot")[i];
+    const iframe = slot.querySelector("iframe");
+    iframe.style.display = "block";
+    iframe.src = buildEmbedUrl(activeChannels[i]);
+    iframe.dataset.loaded = activeChannels[i];
+    renderSyncSlotsList();
+    toast(`تمت مزامنة واستئناف ${activeChannels[i]} ▶`);
+  }
+}
+
+function syncReloadAll() {
+  const needed = getSlotCount(currentLayout);
+  const slots = document.querySelectorAll("#videoGrid .video-slot");
+  for (let i = 0; i < needed; i++) {
+    releaseSlotSync(i, true);
+    if (activeChannels[i]) {
+      const iframe = slots[i].querySelector("iframe");
+      iframe.style.display = "block";
+      iframe.src = buildEmbedUrl(activeChannels[i]);
+      iframe.dataset.loaded = activeChannels[i];
+    }
+  }
+  renderSyncSlotsList();
+  toast("تم تحديث ومزامنة جميع الشاشات معاً 🔄");
+}
+
+// Auto-DJ Mode
+function toggleAutoDJ() {
+  if (autoDjTimer) {
+    stopAutoDJ();
+    toast("تم إيقاف التبديل التلقائي Auto-DJ");
+    return;
+  }
+  const activeCount = activeChannels.filter(Boolean).length;
+  if (activeCount < 2) return toast("افتح قناتين على الأقل لتفعيل Auto-DJ", "err");
+
+  if (currentLayout === 1) setLayout("spotlight");
+  autoDjCountdown = parseInt(document.getElementById("autoDjSec").value, 10) || 60;
+  autoDjPointer = 1;
+  const btn = document.getElementById("autoDjBtn");
+  btn.classList.add("active");
+  btn.textContent = `🎛️ Auto-DJ (${autoDjCountdown}s)`;
+
+  autoDjTimer = setInterval(() => {
+    autoDjCountdown--;
+    if (autoDjCountdown <= 0) {
+      rotateAutoDJSlot();
+      autoDjCountdown = parseInt(document.getElementById("autoDjSec").value, 10) || 60;
+    }
+    btn.textContent = `🎛️ Auto-DJ (${autoDjCountdown}s)`;
+  }, 1000);
+  toast("تم تفعيل Auto-DJ — سيتم تبديل الشاشة الرئيسية تلقائياً");
+}
+
+function rotateAutoDJSlot() {
+  const needed = getSlotCount(currentLayout);
+  const candidates = [];
+  for (let i = 1; i < needed; i++) {
+    if (activeChannels[i]) candidates.push(i);
+  }
+  if (!candidates.length) return;
+  const target = candidates[(autoDjPointer - 1) % candidates.length];
+  autoDjPointer++;
+  swapSlots(target, 0);
+  switchChatTo(0);
+}
+
+function restartAutoDJIfOn() {
+  if (autoDjTimer) {
+    stopAutoDJ();
+    toggleAutoDJ();
+  }
+}
+
+function stopAutoDJ() {
+  clearInterval(autoDjTimer);
+  autoDjTimer = null;
+  const btn = document.getElementById("autoDjBtn");
+  btn.classList.remove("active");
+  btn.textContent = "🎛️ Auto-DJ";
 }
 
 function selectSlot(i) {
@@ -1001,8 +1407,7 @@ function selectSlot(i) {
 function focusSearchForSlot(i) {
   selectedSlot = i;
   selectSlot(i);
-  const inp = document.getElementById("channelName");
-  inp.focus();
+  document.getElementById("channelName").focus();
   toast(`اكتب اسم القناة لتشغيلها في الشاشة ${i + 1}`);
 }
 
@@ -1013,7 +1418,6 @@ function swapSlots(a, b) {
   selectedSlot = b;
   syncAllSlots();
   saveSessionState();
-  toast("تم تبديل أماكن البثوث دون إعادة التحميل");
 }
 
 function promoteToMain(i) {
@@ -1052,14 +1456,12 @@ function loadStream(rawInput, targetSlot = null) {
   let slotIdx = targetSlot;
 
   if (slotIdx === null) {
-    // If channel is already open in one of the visible slots, focus it
     const existing = activeChannels.slice(0, needed).findIndex(c => c && c.toLowerCase() === cleaned.toLowerCase());
     if (existing !== -1) {
       selectSlot(existing);
       switchChatTo(existing);
       return;
     }
-    // Otherwise fill first empty visible slot, or overwrite selectedSlot
     const emptyIdx = Array.from({ length: needed }, (_, idx) => idx).find(idx => !activeChannels[idx]);
     slotIdx = emptyIdx !== undefined ? emptyIdx : (selectedSlot < needed ? selectedSlot : 0);
   }
@@ -1137,7 +1539,6 @@ function syncChatTabs() {
 
   framesEl.classList.toggle("split-chat", isSplitChat && visibleEntries.length >= 2);
 
-  // Keep existing chat iframes alive by channel name so switching tabs is instant
   const activeNames = new Set(visibleEntries.map(e => e.name.toLowerCase()));
   framesEl.querySelectorAll(".chat-frame-wrap").forEach(wrap => {
     if (!activeNames.has(wrap.dataset.channel)) wrap.remove();
@@ -1216,7 +1617,6 @@ async function runAutocomplete(query) {
     };
   });
 
-  // Also query Kick channel / search endpoint via CORS proxy
   try {
     const data = await fetchKickJson(`https://kick.com/api/v2/channels/${encodeURIComponent(qLower)}`);
     if (data && data.slug && !localMatches.some(m => m.slug.toLowerCase() === data.slug.toLowerCase())) {
@@ -1305,7 +1705,6 @@ async function refreshAllStatuses(manual = false) {
     streamerCache[key] = info;
     prevLiveState[key] = info.isLive;
 
-    // Trigger notification if a favorite just went LIVE
     if (wasLive === false && info.isLive && favSet.has(key)) {
       notifyLive(name, info.title);
     }
@@ -1523,10 +1922,11 @@ function renderHistory() {
 // Backup Export / Import
 function exportBackup() {
   const payload = {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     favorites: getFavorites(),
-    groups: getGroups()
+    groups: getGroups(),
+    keybinds: getKeybinds()
   };
   downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "qort-backup.json");
   toast("تم تصدير النسخة الاحتياطية ⬇");
@@ -1541,9 +1941,10 @@ function importBackup(e) {
       const data = JSON.parse(reader.result);
       if (Array.isArray(data.favorites)) saveFavorites(data.favorites);
       if (Array.isArray(data.groups)) saveGroups(data.groups);
+      if (data.keybinds && typeof data.keybinds === "object") localStorage.setItem("qort_keybinds", JSON.stringify(data.keybinds));
       renderGroups();
       refreshAllStatuses(true);
-      toast("تم استيراد المفضلة والمجموعات بنجاح ✅");
+      toast("تم استيراد البيانات بنجاح ✅");
     } catch {
       toast("ملف النسخة الاحتياطية غير صالح", "err");
     }
@@ -1559,7 +1960,7 @@ function cleanChannel(raw) {
   return trimmed.replace(/^https?:\/\/(www\.)?kick\.com\//i, "").replace(/^\/+/, "").replace(/[/?#].*$/, "").trim();
 }
 
-// --- 2. Fixed Header-Preserving Rolling Auto-Clip (Overlapping Dual Recorders) ---
+// --- 2. Header-Preserving Rolling Auto-Clip (Overlapping Dual Recorders) ---
 let isAutoClipping = false;
 let autoClipStream = null;
 let autoRecA = null, autoChunksA = [], autoStartA = 0;
@@ -1610,7 +2011,7 @@ async function toggleAutoClip() {
       pill.classList.add("auto");
       document.getElementById("recPillText").textContent = `Auto-Clip (${document.getElementById("autoClipDur").value}s)`;
     }
-    toast(`بدأ Auto-Clip الذكي — يحفظ آخر ${document.getElementById("autoClipDur").value} ثانية بجودة كاملة بدون تلف.`);
+    toast(`بدأ Auto-Clip الذكي — يحفظ آخر ${document.getElementById("autoClipDur").value} ثانية بجودة كاملة.`);
   } catch (err) {
     if (err && err.name !== "NotAllowedError") toast("تعذر بدء Auto-Clip", "err");
   }
@@ -1625,19 +2026,16 @@ function startRollingEngines() {
   const durMs = parseInt(document.getElementById("autoClipDur").value, 10) * 1000;
   const halfMs = Math.floor(durMs / 2);
 
-  // Start Recorder A immediately (has valid header from t=0)
   const instA = createRollingRecorder(autoClipStream);
   autoRecA = instA.rec; autoChunksA = instA.chunks; autoStartA = instA.startedAt;
   autoRecB = null; autoChunksB = []; autoStartB = 0;
 
-  // Start Recorder B at halfMs so it always holds an overlapping valid-header buffer
   autoStaggerTimer = setTimeout(() => {
     if (!isAutoClipping || !autoClipStream) return;
     const instB = createRollingRecorder(autoClipStream);
     autoRecB = instB.rec; autoChunksB = instB.chunks; autoStartB = instB.startedAt;
   }, halfMs);
 
-  // Every halfMs, recycle whichever recorder has exceeded durMs
   autoCycleTimer = setInterval(() => {
     if (!isAutoClipping || !autoClipStream) return;
     const now = Date.now();
@@ -1680,7 +2078,6 @@ function stopAutoClipCleanup() {
 
 function saveAutoClip() {
   if (!isAutoClipping) return;
-  // Pick whichever recorder has been running longer (both keep their initial header!)
   const ageA = autoRecA && autoRecA.state === "recording" ? (Date.now() - autoStartA) : -1;
   const ageB = autoRecB && autoRecB.state === "recording" ? (Date.now() - autoStartB) : -1;
   const useA = ageA >= ageB;
@@ -1696,7 +2093,6 @@ function saveAutoClip() {
   const mime = targetRec.mimeType || pickMime() || "video/webm";
   targetRec.onstop = () => {
     const blob = new Blob(targetChunks, { type: mime });
-    // Immediately restart that recorder so Auto-Clip keeps running seamlessly
     if (isAutoClipping && autoClipStream) {
       const fresh = createRollingRecorder(autoClipStream);
       if (useA) { autoRecA = fresh.rec; autoChunksA = fresh.chunks; autoStartA = fresh.startedAt; }
@@ -1819,7 +2215,7 @@ function handleVideoUpload(e) {
   e.target.value = "";
 }
 
-// --- 4. Enhanced Clip Editor (Markers, Nudge, Watermark, Safe Thumbnail & Trim) ---
+// --- 4. Social Media Clip Studio (9:16 Blur/Split, Speed 0.5x-2x, PNG Frame Grab, Watermark) ---
 let editorBlob = null, editorUrl = null, editorDuration = 0, previewStopAt = null;
 
 async function openEditor(blob) {
@@ -1828,6 +2224,11 @@ async function openEditor(blob) {
   editorUrl = URL.createObjectURL(blob);
   const v = document.getElementById("editorVideo");
   v.src = editorUrl;
+  v.playbackRate = 1;
+
+  document.getElementById("exportAspect").value = "16:9";
+  document.getElementById("camCorner").style.display = "none";
+  document.getElementById("clipSpeed").value = "1";
 
   await new Promise(res => { v.onloadedmetadata = res; v.onerror = res; });
   let dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
@@ -1842,6 +2243,41 @@ async function openEditor(blob) {
   renderEditorMarkers();
   updateTrimUI();
   document.getElementById("editorModal").classList.add("show");
+}
+
+function onAspectChange() {
+  const val = document.getElementById("exportAspect").value;
+  document.getElementById("camCorner").style.display = val === "9:16-split" ? "inline-block" : "none";
+}
+
+function onSpeedChange() {
+  const spd = parseFloat(document.getElementById("clipSpeed").value) || 1;
+  document.getElementById("editorVideo").playbackRate = spd;
+}
+
+function grabHighResFrame() {
+  const v = document.getElementById("editorVideo");
+  const w = v.videoWidth || 1280;
+  const h = v.videoHeight || 720;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(v, 0, 0, w, h);
+  const activeCh = activeChannels[selectedSlot] || activeChannels.find(Boolean) || "QORT";
+  const fname = `${safeFileName(activeCh)}-frame-${Math.round(v.currentTime)}s.png`;
+  if (c.toBlob) {
+    c.toBlob(blob => {
+      if (blob) {
+        downloadBlob(blob, fname);
+        toast("تم التقاط وحفظ الصورة بدقة عالية 📸");
+      }
+    }, "image/png");
+  } else {
+    const a = document.createElement("a");
+    a.href = c.toDataURL("image/png");
+    a.download = fname;
+    a.click();
+    toast("تم التقاط وحفظ الصورة 📸");
+  }
 }
 
 function renderEditorMarkers() {
@@ -1918,6 +2354,7 @@ function previewSegment() {
   const v = document.getElementById("editorVideo");
   const s = parseFloat(document.getElementById("startRange").value);
   const e = parseFloat(document.getElementById("endRange").value);
+  v.playbackRate = parseFloat(document.getElementById("clipSpeed").value) || 1;
   previewStopAt = e;
   v.currentTime = s;
   v.play().catch(() => {});
@@ -1932,7 +2369,76 @@ function closeEditor() {
   editorBlob = null;
 }
 
-function processVideoBlob(blob, start, end, withWatermark) {
+function drawWatermarkBadge(ctx, canvasW, canvasH, chLabel) {
+  ctx.save();
+  const boxW = 225, boxH = 38;
+  const x = 22, y = canvasH - boxH - 22;
+  ctx.fillStyle = "rgba(7, 11, 9, 0.75)";
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 10);
+  else ctx.rect(x, y, boxW, boxH);
+  ctx.fill();
+  ctx.fillStyle = "#53fc18";
+  ctx.font = "900 17px Arial, sans-serif";
+  ctx.fillText(`QORT • ${chLabel}`, x + 14, y + 25);
+  ctx.restore();
+}
+
+function renderFrameWithLayout(ctx, v, canvasW, canvasH, aspectMode, camCorner, withWatermark, chLabel) {
+  const vw = v.videoWidth || 1280;
+  const vh = v.videoHeight || 720;
+
+  if (aspectMode === "9:16-blur") {
+    // Blurred full-bleed background
+    ctx.save();
+    ctx.filter = "blur(24px) brightness(0.55)";
+    const bgScale = Math.max(canvasW / vw, canvasH / vh);
+    const bgW = vw * bgScale, bgH = vh * bgScale;
+    ctx.drawImage(v, (canvasW - bgW) / 2, (canvasH - bgH) / 2, bgW, bgH);
+    ctx.restore();
+
+    // Sharp centered 16:9 foreground
+    const fgH = Math.round(canvasW * (vh / vw));
+    const fgY = Math.round((canvasH - fgH) / 2);
+    ctx.drawImage(v, 0, fgY, canvasW, fgH);
+  } else if (aspectMode === "9:16-split") {
+    const topH = 510;
+    const botY = 516;
+    const botH = canvasH - botY;
+
+    // Crop webcam region (34% width x 38% height from chosen corner)
+    const cw = Math.round(vw * 0.34);
+    const ch = Math.round(vh * 0.38);
+    let sx = 0, sy = 0;
+    if (camCorner === "top-right") { sx = vw - cw; sy = 0; }
+    else if (camCorner === "top-left") { sx = 0; sy = 0; }
+    else if (camCorner === "bottom-right") { sx = vw - cw; sy = vh - ch; }
+    else if (camCorner === "bottom-left") { sx = 0; sy = vh - ch; }
+
+    ctx.drawImage(v, sx, sy, cw, ch, 0, 0, canvasW, topH);
+
+    // Divider line
+    ctx.fillStyle = "#53fc18";
+    ctx.fillRect(0, topH, canvasW, 6);
+
+    // Bottom gameplay area (blurred fill + sharp gameplay fit)
+    ctx.save();
+    ctx.filter = "blur(18px) brightness(0.5)";
+    ctx.drawImage(v, 0, botY, canvasW, botH);
+    ctx.restore();
+
+    const gpH = Math.round(canvasW * (vh / vw));
+    const gpY = botY + Math.round((botH - gpH) / 2);
+    ctx.drawImage(v, 0, gpY, canvasW, gpH);
+  } else {
+    ctx.drawImage(v, 0, 0, canvasW, canvasH);
+  }
+
+  if (withWatermark) drawWatermarkBadge(ctx, canvasW, canvasH, chLabel);
+}
+
+function processVideoBlob(blob, start, end, opts = {}) {
+  const { withWatermark = false, aspectMode = "16:9", camCorner = "top-right", speed = 1 } = opts;
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const v = document.createElement("video");
@@ -1952,30 +2458,22 @@ function processVideoBlob(blob, start, end, withWatermark) {
     v.onloadeddata = async () => {
       try {
         await new Promise(res => { v.onseeked = res; v.currentTime = start; setTimeout(res, 900); });
+        const useCanvas = withWatermark || aspectMode !== "16:9";
         let outStream = null;
 
-        if (withWatermark) {
+        if (useCanvas) {
+          const isVertical = aspectMode.startsWith("9:16");
           const canvas = document.createElement("canvas");
-          canvas.width = v.videoWidth || 1280;
-          canvas.height = v.videoHeight || 720;
+          canvas.width = isVertical ? 720 : (v.videoWidth || 1280);
+          canvas.height = isVertical ? 1280 : (v.videoHeight || 720);
           const ctx = canvas.getContext("2d");
           const chLabel = activeChannels[selectedSlot] || activeChannels.find(Boolean) || "Kick";
 
-          const drawFrame = () => {
-            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-            // Draw QORT Watermark badge
-            ctx.save();
-            ctx.fillStyle = "rgba(7, 11, 9, 0.72)";
-            ctx.beginPath();
-            ctx.roundRect(24, canvas.height - 62, 230, 40, 10);
-            ctx.fill();
-            ctx.fillStyle = "#53fc18";
-            ctx.font = "900 18px Arial, sans-serif";
-            ctx.fillText(`QORT • ${chLabel}`, 40, canvas.height - 36);
-            ctx.restore();
-            rafId = requestAnimationFrame(drawFrame);
+          const drawLoop = () => {
+            renderFrameWithLayout(ctx, v, canvas.width, canvas.height, aspectMode, camCorner, withWatermark, chLabel);
+            rafId = requestAnimationFrame(drawLoop);
           };
-          drawFrame();
+          drawLoop();
 
           outStream = canvas.captureStream(30);
           const rawStream = v.captureStream ? v.captureStream() : (v.mozCaptureStream ? v.mozCaptureStream() : null);
@@ -1992,6 +2490,8 @@ function processVideoBlob(blob, start, end, withWatermark) {
         rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
         rec.onstop = () => { cleanup(); resolve(new Blob(chunks, { type: rec.mimeType || mime || "video/webm" })); };
         rec.start(200);
+
+        v.playbackRate = speed;
         await v.play();
 
         const check = () => {
@@ -2017,26 +2517,33 @@ async function saveClip(shouldDownload) {
   const nameInput = document.getElementById("clipName").value.trim();
   const autoName = `كليب ${activeCh} — ${new Date().toLocaleString("ar-EG")}`;
   const name = (nameInput || autoName).slice(0, 80);
-  const withWm = document.getElementById("addWatermark").checked;
 
-  showBusy("جاري تجهيز الكليب...");
+  const withWm = document.getElementById("addWatermark").checked;
+  const aspectMode = document.getElementById("exportAspect").value;
+  const camCorner = document.getElementById("camCorner").value;
+  const speed = parseFloat(document.getElementById("clipSpeed").value) || 1;
+
+  showBusy("جاري تجهيز وتصدير الكليب...");
   try {
-    const needProcess = withWm || s > 0.08 || Math.abs(e - editorDuration) > 0.35;
-    const out = needProcess ? await processVideoBlob(editorBlob, s, e, withWm) : editorBlob;
+    const needProcess = withWm || aspectMode !== "16:9" || speed !== 1 || s > 0.08 || Math.abs(e - editorDuration) > 0.35;
+    const out = needProcess
+      ? await processVideoBlob(editorBlob, s, e, { withWatermark: withWm, aspectMode, camCorner, speed })
+      : editorBlob;
     const ext = getExtForBlob(out);
+    const finalDuration = Math.round(((e - s) / speed) * 10) / 10;
 
     if (shouldDownload) {
       downloadBlob(out, safeFileName(name) + ext);
       toast("تم تحميل الكليب ⬇");
     } else {
       showBusy("جاري إنشاء الصورة المصغرة والحفظ...");
-      const thumb = await makeThumb(out, Math.max(0.5, (e - s) * 0.25));
+      const thumb = await makeThumb(out, Math.max(0.4, finalDuration * 0.25));
       const clip = {
         id: (crypto.randomUUID ? crypto.randomUUID() : "c" + Date.now() + Math.random().toString(16).slice(2)),
         name,
         blob: out,
         thumb,
-        duration: Math.round((e - s) * 10) / 10,
+        duration: finalDuration,
         size: out.size,
         createdAt: Date.now(),
         channel: activeCh
@@ -2060,7 +2567,6 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-// Fixed Black-Frame Thumbnail Generator (handles Infinity duration)
 async function makeThumb(blob, targetTime = 0.8) {
   try {
     const url = URL.createObjectURL(blob);
@@ -2080,7 +2586,6 @@ async function makeThumb(blob, targetTime = 0.8) {
     const ctx = c.getContext("2d");
     ctx.drawImage(v, 0, 0, 320, 180);
 
-    // Check if captured frame is completely black; if so try 0.1s
     const px = ctx.getImageData(160, 90, 1, 1).data;
     if (px[0] === 0 && px[1] === 0 && px[2] === 0) {
       try { v.currentTime = 0.1; } catch (e) {}
@@ -2094,7 +2599,217 @@ async function makeThumb(blob, targetTime = 0.8) {
   } catch (e) { return ""; }
 }
 
-// --- 5. IndexedDB Clips Library + Filter, Rename, Share & Storage Counter ---
+// --- 5. Montage Builder (Merge Multiple Clips into One Video) ---
+let montageAllClips = [];
+let montageQueueIds = [];
+
+async function openMontageModal() {
+  montageAllClips = await dbGetAll();
+  montageAllClips.sort((a, b) => b.createdAt - a.createdAt);
+  if (montageAllClips.length < 2) {
+    return toast("تحتاج إلى كليبين على الأقل في المكتبة لإنشاء مونتاج!", "err");
+  }
+  montageQueueIds = [];
+  document.getElementById("montageTitle").value = `مونتاج QORT — ${new Date().toLocaleDateString("ar-EG")}`;
+  renderMontageLists();
+  document.getElementById("montageModal").classList.add("show");
+}
+
+function closeMontageModal() {
+  document.getElementById("montageModal").classList.remove("show");
+}
+
+function renderMontageLists() {
+  const availEl = document.getElementById("montageAvailable");
+  const selEl = document.getElementById("montageSelected");
+  availEl.innerHTML = "";
+  selEl.innerHTML = "";
+
+  montageAllClips.forEach(c => {
+    const row = document.createElement("div");
+    row.className = "m-row";
+    row.innerHTML = `
+      <span class="m-row-title" title="${escapeHtml(c.name)}">${escapeHtml(c.name)} <small style="color:var(--muted)">(${formatTime(c.duration)})</small></span>
+      <button class="btn ghost xs" onclick="addClipToMontage('${c.id}')">＋ إضافة</button>
+    `;
+    availEl.appendChild(row);
+  });
+
+  let totalSec = 0;
+  if (!montageQueueIds.length) {
+    selEl.innerHTML = `<div class="empty">اضغط "+ إضافة" لاختيار الكليبات بالترتيب</div>`;
+  } else {
+    montageQueueIds.forEach((id, idx) => {
+      const c = montageAllClips.find(x => x.id === id);
+      if (!c) return;
+      totalSec += c.duration || 0;
+      const row = document.createElement("div");
+      row.className = "m-row";
+      row.innerHTML = `
+        <span style="color:var(--accent);font-weight:900">${idx + 1}.</span>
+        <span class="m-row-title">${escapeHtml(c.name)}</span>
+        <div style="display:flex;gap:3px">
+          <button class="btn ghost xs" onclick="moveMontageItem(${idx}, -1)" ${idx === 0 ? "disabled" : ""}>▲</button>
+          <button class="btn ghost xs" onclick="moveMontageItem(${idx}, 1)" ${idx === montageQueueIds.length - 1 ? "disabled" : ""}>▼</button>
+          <button class="btn ghost xs" style="color:var(--danger)" onclick="removeMontageItem(${idx})">✕</button>
+        </div>
+      `;
+      selEl.appendChild(row);
+    });
+  }
+  document.getElementById("montageTotalDur").textContent = formatTime(totalSec);
+}
+
+function addClipToMontage(id) {
+  montageQueueIds.push(id);
+  renderMontageLists();
+}
+
+function moveMontageItem(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= montageQueueIds.length) return;
+  const tmp = montageQueueIds[idx];
+  montageQueueIds[idx] = montageQueueIds[target];
+  montageQueueIds[target] = tmp;
+  renderMontageLists();
+}
+
+function removeMontageItem(idx) {
+  montageQueueIds.splice(idx, 1);
+  renderMontageLists();
+}
+
+async function buildMontage() {
+  if (montageQueueIds.length < 2) return toast("اختر كليبين على الأقل للدمج!", "err");
+  const title = (document.getElementById("montageTitle").value.trim() || `مونتاج QORT`).slice(0, 80);
+  const withWm = document.getElementById("montageWatermark").checked;
+
+  showBusy("جاري دمج الكليبات وبناء المونتاج...");
+  let audioCtx = null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 1280, 720);
+
+    const stream = canvas.captureStream(30);
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        audioCtx = new AC();
+        const dest = audioCtx.createMediaStreamDestination();
+        // Keep audio stream active with silent oscillator gain=0
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        g.gain.value = 0;
+        osc.connect(g);
+        g.connect(dest);
+        osc.start();
+        dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+        stream._audioDest = dest;
+      }
+    } catch (e) {}
+
+    const mime = pickMime();
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 14_000_000 } : undefined);
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stoppedPromise = new Promise(res => { rec.onstop = res; });
+    rec.start(250);
+
+    let totalDuration = 0;
+    for (let i = 0; i < montageQueueIds.length; i++) {
+      const clipObj = montageAllClips.find(x => x.id === montageQueueIds[i]);
+      if (!clipObj) continue;
+      showBusy(`جاري دمج المقطع ${i + 1} من ${montageQueueIds.length}...`);
+      const playedSec = await playSingleBlobOntoMontage(clipObj.blob, ctx, canvas, audioCtx, stream._audioDest, withWm, clipObj.channel || "QORT");
+      totalDuration += playedSec;
+    }
+
+    await new Promise(r => setTimeout(r, 250));
+    rec.stop();
+    await stoppedPromise;
+    if (audioCtx) audioCtx.close().catch(() => {});
+
+    const outBlob = new Blob(chunks, { type: rec.mimeType || mime || "video/webm" });
+    const thumb = await makeThumb(outBlob, 1);
+    const saved = {
+      id: (crypto.randomUUID ? crypto.randomUUID() : "m" + Date.now()),
+      name: title,
+      blob: outBlob,
+      thumb,
+      duration: Math.round(totalDuration * 10) / 10,
+      size: outBlob.size,
+      createdAt: Date.now(),
+      channel: "مونتاج"
+    };
+    await dbPut(saved);
+    await renderClips();
+    closeMontageModal();
+    toast("تم دمج وحفظ المونتاج بنجاح 🎬✨");
+  } catch (err) {
+    console.error(err);
+    if (audioCtx) audioCtx.close().catch(() => {});
+    toast("حدث خطأ أثناء دمج المونتاج", "err");
+  } finally {
+    hideBusy();
+  }
+}
+
+function playSingleBlobOntoMontage(blob, ctx, canvas, audioCtx, audioDest, withWm, chLabel) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const v = document.createElement("video");
+    v.src = url;
+    v.playsInline = true;
+    v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:.01";
+    document.body.appendChild(v);
+
+    let raf = null;
+    const cleanup = () => {
+      if (raf) cancelAnimationFrame(raf);
+      try { v.pause(); } catch (e) {}
+      URL.revokeObjectURL(url);
+      v.remove();
+    };
+
+    v.onerror = () => { cleanup(); resolve(0); };
+    v.onloadeddata = async () => {
+      try {
+        if (audioCtx && audioDest) {
+          try {
+            const srcNode = audioCtx.createMediaElementSource(v);
+            srcNode.connect(audioDest);
+          } catch (e) {}
+        }
+        const draw = () => {
+          ctx.fillStyle = "#000";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const vw = v.videoWidth || 1280, vh = v.videoHeight || 720;
+          const scale = Math.min(canvas.width / vw, canvas.height / vh);
+          const dw = vw * scale, dh = vh * scale;
+          ctx.drawImage(v, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+          if (withWm) drawWatermarkBadge(ctx, canvas.width, canvas.height, chLabel);
+          raf = requestAnimationFrame(draw);
+        };
+        draw();
+        v.onended = () => {
+          const d = isFinite(v.duration) ? v.duration : 1;
+          cleanup();
+          resolve(d);
+        };
+        await v.play();
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    };
+  });
+}
+
+// --- 6. IndexedDB Clips Library ---
 const DB_NAME = "qort_db", STORE = "clips";
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -2217,28 +2932,216 @@ async function deleteClip(id) {
   toast("تم حذف الكليب 🗑");
 }
 
-// --- Helpers & Keyboard Shortcuts ---
+// --- 7. Personal Watch Statistics ---
+function getWatchStats() {
+  try {
+    return JSON.parse(localStorage.getItem("qort_stats")) || { totalSec: 0, byChannel: {} };
+  } catch {
+    return { totalSec: 0, byChannel: {} };
+  }
+}
+
+function trackWatchSecondsTick() {
+  if (document.hidden) return;
+  const needed = getSlotCount(currentLayout);
+  const visible = [...new Set(activeChannels.slice(0, needed).filter(ch => ch && !ch.includes("/")))];
+  if (!visible.length) return;
+
+  const stats = getWatchStats();
+  stats.totalSec = (stats.totalSec || 0) + 10;
+  visible.forEach(ch => {
+    const key = ch.trim();
+    stats.byChannel[key] = (stats.byChannel[key] || 0) + 10;
+  });
+  localStorage.setItem("qort_stats", JSON.stringify(stats));
+}
+
+async function openStatsModal() {
+  const stats = getWatchStats();
+  const clips = await dbGetAll();
+  const totalClipSec = clips.reduce((sum, c) => sum + (c.duration || 0), 0);
+
+  document.getElementById("statTotalWatch").textContent = formatDurationHuman(stats.totalSec || 0);
+  document.getElementById("statClipsCount").textContent = String(clips.length);
+  document.getElementById("statClipsDur").textContent = formatTime(totalClipSec);
+
+  const entries = Object.entries(stats.byChannel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const listEl = document.getElementById("topWatchedList");
+  listEl.innerHTML = "";
+  if (!entries.length) {
+    listEl.innerHTML = `<div class="empty">ابدأ بمشاهدة البثوث وسيتم احتساب أكثر ستريمرز تتابعهم تلقائياً</div>`;
+  } else {
+    const maxSec = entries[0][1] || 1;
+    entries.forEach(([ch, sec], idx) => {
+      const pct = Math.max(8, Math.round((sec / maxSec) * 100));
+      const row = document.createElement("div");
+      row.className = "top-st-row";
+      row.innerHTML = `
+        <div class="top-st-head">
+          <span>#${idx + 1} ${escapeHtml(ch)}</span>
+          <span style="color:var(--accent)">${formatDurationHuman(sec)}</span>
+        </div>
+        <div class="top-st-bar"><div class="top-st-fill" style="width:${pct}%"></div></div>
+      `;
+      listEl.appendChild(row);
+    });
+  }
+  document.getElementById("statsModal").classList.add("show");
+}
+
+function closeStatsModal() {
+  document.getElementById("statsModal").classList.remove("show");
+}
+
+function resetWatchStats() {
+  if (!confirm("هل تريد تصفير إحصائيات المشاهدة؟")) return;
+  localStorage.removeItem("qort_stats");
+  openStatsModal();
+  toast("تم تصفير الإحصائيات");
+}
+
+function formatDurationHuman(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (h > 0) return `${h}س ${m}د`;
+  return `${m} دقيقة`;
+}
+
+// --- 8. Customizable Keybinds ---
+const DEFAULT_KEYBINDS = {
+  rec:      { label: "بدء / إيقاف التسجيل", key: "r", alt: true, ctrl: false, shift: false },
+  autoclip: { label: "حفظ Auto-Clip فوري", key: "c", alt: true, ctrl: false, shift: false },
+  marker:   { label: "إضافة علامة لحظة", key: "k", alt: true, ctrl: false, shift: false },
+  chat:     { label: "إخفاء / إظهار الشات", key: "h", alt: true, ctrl: false, shift: false },
+  theater:  { label: "وضع المسرح (Theater)", key: "t", alt: true, ctrl: false, shift: false },
+  autodj:   { label: "تشغيل / إيقاف Auto-DJ", key: "d", alt: true, ctrl: false, shift: false }
+};
+
+let listeningAction = null;
+
+function getKeybinds() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("qort_keybinds") || "null");
+    if (!saved) return JSON.parse(JSON.stringify(DEFAULT_KEYBINDS));
+    const merged = JSON.parse(JSON.stringify(DEFAULT_KEYBINDS));
+    for (const k of Object.keys(merged)) {
+      if (saved[k] && saved[k].key) merged[k] = { ...merged[k], ...saved[k] };
+    }
+    return merged;
+  } catch {
+    return JSON.parse(JSON.stringify(DEFAULT_KEYBINDS));
+  }
+}
+
+function formatCombo(kb) {
+  const parts = [];
+  if (kb.ctrl) parts.push("Ctrl");
+  if (kb.alt) parts.push("Alt");
+  if (kb.shift) parts.push("Shift");
+  parts.push(kb.key.length === 1 ? kb.key.toUpperCase() : kb.key);
+  return parts.join(" + ");
+}
+
+function openHotkeysModal() {
+  listeningAction = null;
+  renderHotkeysList();
+  document.getElementById("hotkeysModal").classList.add("show");
+}
+
+function closeHotkeys() {
+  listeningAction = null;
+  document.getElementById("hotkeysModal").classList.remove("show");
+}
+
+function renderHotkeysList() {
+  const list = document.getElementById("hotkeysList");
+  const binds = getKeybinds();
+  list.innerHTML = "";
+  Object.entries(binds).forEach(([action, kb]) => {
+    const isListening = listeningAction === action;
+    const item = document.createElement("div");
+    item.className = "hk-item" + (isListening ? " listening" : "");
+    item.innerHTML = `
+      <span>${escapeHtml(kb.label)}</span>
+      <div style="display:flex;align-items:center;gap:8px">
+        <kbd>${isListening ? "اضغط الزر..." : escapeHtml(formatCombo(kb))}</kbd>
+        <button class="btn ghost xs" onclick="startRebind('${action}')">${isListening ? "إلغاء" : "تعديل"}</button>
+      </div>
+    `;
+    list.appendChild(item);
+  });
+}
+
+function startRebind(action) {
+  listeningAction = listeningAction === action ? null : action;
+  renderHotkeysList();
+}
+
+function resetKeybinds() {
+  localStorage.removeItem("qort_keybinds");
+  listeningAction = null;
+  renderHotkeysList();
+  toast("تمت استعادة الاختصارات الافتراضية ↺");
+}
+
+function triggerShortcutAction(action) {
+  if (action === "rec") toggleRecording();
+  else if (action === "autoclip") { if (isAutoClipping) saveAutoClip(); else toggleAutoClip(); }
+  else if (action === "marker") addMomentMarker();
+  else if (action === "chat") toggleChat();
+  else if (action === "theater") toggleTheater();
+  else if (action === "autodj") toggleAutoDJ();
+}
+
+document.addEventListener("keydown", e => {
+  if (listeningAction) {
+    if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+    e.preventDefault();
+    const binds = getKeybinds();
+    binds[listeningAction] = {
+      ...binds[listeningAction],
+      key: e.key.toLowerCase(),
+      alt: e.altKey,
+      ctrl: e.ctrlKey,
+      shift: e.shiftKey
+    };
+    localStorage.setItem("qort_keybinds", JSON.stringify(binds));
+    const doneLabel = binds[listeningAction].label;
+    listeningAction = null;
+    renderHotkeysList();
+    toast(`تم تحديث اختصار "${doneLabel}" ✅`);
+    return;
+  }
+
+  if (e.key === "Escape") {
+    if (document.getElementById("editorModal").classList.contains("show")) closeEditor();
+    if (document.getElementById("viewModal").classList.contains("show")) closeView();
+    if (document.getElementById("montageModal").classList.contains("show")) closeMontageModal();
+    if (document.getElementById("statsModal").classList.contains("show")) closeStatsModal();
+    if (document.getElementById("hotkeysModal").classList.contains("show")) closeHotkeys();
+    return;
+  }
+
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+  const binds = getKeybinds();
+  const k = e.key.toLowerCase();
+  for (const [action, kb] of Object.entries(binds)) {
+    if (k === kb.key.toLowerCase() && !!e.altKey === !!kb.alt && !!e.ctrlKey === !!kb.ctrl && !!e.shiftKey === !!kb.shift) {
+      e.preventDefault();
+      triggerShortcutAction(action);
+      break;
+    }
+  }
+});
+
+// --- Helpers ---
 function formatTime(sec) { sec = Math.max(0, Math.round(sec || 0)); const m = Math.floor(sec / 60), s = sec % 60; return `${m}:${String(s).padStart(2, "0")}`; }
 function formatBytes(b) { if (!b) return "0 KB"; if (b < 1048576) return (b / 1024).toFixed(0) + " KB"; return (b / 1048576).toFixed(1) + " MB"; }
 function showBusy(text) { document.getElementById("busyText").textContent = text || "جاري المعالجة..."; document.getElementById("busy").classList.add("show"); }
 function hideBusy() { document.getElementById("busy").classList.remove("show"); }
-function closeHotkeys() { document.getElementById("hotkeysModal").classList.remove("show"); }
-
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape") {
-    if (document.getElementById("editorModal").classList.contains("show")) closeEditor();
-    if (document.getElementById("viewModal").classList.contains("show")) closeView();
-    if (document.getElementById("hotkeysModal").classList.contains("show")) closeHotkeys();
-  }
-  if (e.altKey) {
-    const k = e.key.toLowerCase();
-    if (k === "r") { e.preventDefault(); toggleRecording(); }
-    else if (k === "c") { e.preventDefault(); if (isAutoClipping) saveAutoClip(); else toggleAutoClip(); }
-    else if (k === "k") { e.preventDefault(); addMomentMarker(); }
-    else if (k === "h") { e.preventDefault(); toggleChat(); }
-    else if (k === "t") { e.preventDefault(); toggleTheater(); }
-  }
-});
 </script>
 </body>
 </html>
