@@ -999,7 +999,7 @@ let slotHoldState = {}; // { idx: { heldAt, timeoutId, intervalId } }
 let isSyncBarOpen = false;
 
 // Hybrid Direct HLS + Kick Embed State
-let defaultStreamMode = localStorage.getItem("qort_stream_mode_v2") || "embed"; // 'embed' | 'hls'
+let defaultStreamMode = localStorage.getItem("qort_stream_mode_v3") || "hls"; // 'hls' | 'embed'
 let slotModeOverride = {}; // { idx: 'hls' | 'embed' }
 let hlsInstances = {};     // { idx: Hls }
 let slotLoadTokens = {};   // { idx: number }
@@ -1179,7 +1179,7 @@ function updateGlobalStreamModeUI() {
 
 function toggleGlobalStreamMode() {
   defaultStreamMode = defaultStreamMode === "hls" ? "embed" : "hls";
-  localStorage.setItem("qort_stream_mode_v2", defaultStreamMode);
+  localStorage.setItem("qort_stream_mode_v3", defaultStreamMode);
   slotModeOverride = {};
   slotLoadedKey = {};
   updateGlobalStreamModeUI();
@@ -1359,13 +1359,15 @@ function updateSlotEngineControls(i, mode, statusLabel = "") {
   }
 }
 
+const CUSTOM_CF_WORKER = "https://twilight-glade-4cb7.aliyaser2000aa.workers.dev";
 const CORS_PROXY_BUILDERS = [
+  u => `${CUSTOM_CF_WORKER}/?url=${encodeURIComponent(u)}`,
   u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
   u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
   u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
 ];
 
-let preferredHlsRouteIdx = 0; // Remembers fastest working route (0 = direct, 1..n = proxies)
+let preferredHlsRouteIdx = 1; // Start directly on user's custom Cloudflare Worker (index 1)
 
 class HybridCorsLoader {
   constructor(config) {
@@ -1472,14 +1474,18 @@ async function resolveKickPlaybackUrl(rawInput) {
   const v1Url = `https://kick.com/api/v1/channels/${slug}`;
 
   const candidateUrls = [
+    CORS_PROXY_BUILDERS[0](v2Url),
+    CORS_PROXY_BUILDERS[0](v1Url),
+    CORS_PROXY_BUILDERS[0](`${v2Url}?_t=${Date.now()}`),
+    CORS_PROXY_BUILDERS[0](`${v1Url}?_t=${Date.now()}`),
     v2Url,
     v1Url,
-    ...CORS_PROXY_BUILDERS.map(fn => fn(`${v2Url}?_t=${Date.now()}`)),
-    ...CORS_PROXY_BUILDERS.map(fn => fn(`${v1Url}?_t=${Date.now()}`))
+    ...CORS_PROXY_BUILDERS.slice(1).map(fn => fn(`${v2Url}?_t=${Date.now()}`)),
+    ...CORS_PROXY_BUILDERS.slice(1).map(fn => fn(`${v1Url}?_t=${Date.now()}`))
   ];
 
   const masterCtrl = new AbortController();
-  const hardTimeout = setTimeout(() => masterCtrl.abort(), 2600);
+  const hardTimeout = setTimeout(() => masterCtrl.abort(), 4500);
 
   const probeEndpoint = async url => {
     const res = await fetch(url, { signal: masterCtrl.signal });
@@ -2170,26 +2176,31 @@ async function runAutocomplete(query) {
 
 // --- Parallel Live Status & Notifications ---
 async function fetchKickJson(targetUrl) {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 2000);
-    const res = await fetch(targetUrl, { signal: ctrl.signal });
-    clearTimeout(t);
-    if (res.ok) return await res.json();
-  } catch (e) {}
-
   const freshUrl = targetUrl + (targetUrl.includes("?") ? "&" : "?") + "_t=" + Date.now();
-  for (const makeUrl of CORS_PROXY_BUILDERS) {
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 5000);
-      const res = await fetch(makeUrl(freshUrl), { signal: ctrl.signal });
-      clearTimeout(t);
-      if (!res.ok) continue;
-      return await res.json();
-    } catch (e) {}
+  const candidates = [
+    CORS_PROXY_BUILDERS[0](targetUrl),
+    CORS_PROXY_BUILDERS[0](freshUrl),
+    targetUrl,
+    ...CORS_PROXY_BUILDERS.slice(1).map(fn => fn(freshUrl))
+  ];
+  const masterCtrl = new AbortController();
+  const hardTimeout = setTimeout(() => masterCtrl.abort(), 4500);
+  try {
+    const winner = await Promise.any(candidates.map(async url => {
+      const res = await fetch(url, { signal: masterCtrl.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!data || typeof data !== "object") throw new Error("Invalid JSON");
+      return data;
+    }));
+    clearTimeout(hardTimeout);
+    masterCtrl.abort();
+    return winner;
+  } catch (e) {
+    clearTimeout(hardTimeout);
+    masterCtrl.abort();
+    return null;
   }
-  return null;
 }
 
 async function checkChannelDetails(name) {
