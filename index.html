@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#070b09" id="metaThemeColor">
 
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js'"></script>
 <style>
 :root{
   --bg:#070b09;
@@ -261,7 +262,36 @@ body.resizing-chat .chat-resizer::after{background:var(--accent);height:80px}
 }
 .video-slot.selected{border-color:var(--accent)}
 .video-slot.drag-over{border-color:#18fcd6;box-shadow:inset 0 0 0 2px #18fcd6}
-.video-slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.video-slot iframe,
+.video-slot video.hls-video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;object-fit:contain}
+
+.slot-loading-overlay{
+  position:absolute;inset:0;z-index:11;
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:radial-gradient(circle at center, rgba(15,23,19,.92), rgba(5,8,6,.96));
+  color:var(--accent);font-size:13px;font-weight:700;text-align:center;padding:16px;
+}
+.slot-loading-overlay.show{display:flex}
+.slot-loading-overlay .mini-spin{
+  width:28px;height:28px;border-radius:50%;
+  border:2.5px solid var(--accent-soft);border-top-color:var(--accent);
+  animation:spin .75s linear infinite;
+}
+
+.slot-engine-badge{
+  font-size:10px;font-weight:800;padding:2px 6px;border-radius:5px;
+  background:var(--accent-soft);color:var(--accent);border:1px solid rgba(83,252,24,.35);
+  white-space:nowrap;
+}
+.slot-engine-badge.embed{
+  background:rgba(255,255,255,.08);color:var(--muted);border-color:rgba(255,255,255,.15);
+}
+.slot-quality-select{
+  background:#0a120e;color:var(--accent);border:1px solid var(--accent);
+  border-radius:6px;padding:3px 6px;font-size:11px;font-weight:800;
+  font-family:inherit;outline:none;cursor:pointer;
+}
+.slot-quality-select option{background:#0f1713;color:var(--text)}
 
 /* Sync Hold Overlay */
 .sync-hold-overlay{
@@ -633,11 +663,12 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:4px 10px;borde
   <!-- شريط التحكم -->
   <section class="searchbar">
     <div class="search-input-wrap">
-      <input type="text" id="channelName" autocomplete="off" placeholder="اكتب اسم القناة، رابط Kick، أو رابط كليب/VOD...">
+      <input type="text" id="channelName" autocomplete="off" placeholder="اكتب اسم القناة، رابط Kick، كليب/VOD، أو رابط .m3u8...">
       <div class="autocomplete-box" id="autocompleteBox"></div>
     </div>
     <button class="btn primary" onclick="playChannel()">▶ تشغيل</button>
     <button class="btn ghost" onclick="addFavorite()">＋ مفضلة</button>
+    <button class="btn ghost active" id="globalStreamModeBtn" onclick="toggleGlobalStreamMode()" title="التبديل بين البث المباشر الخام من Kick (HLS) بأعلى جودة ومشغل Kick الرسمي (Embed)">⚡ بث مباشر (HLS)</button>
 
     <!-- أزرار تخطيط الشاشة -->
     <div class="layout-toggles">
@@ -967,6 +998,13 @@ let notificationsEnabled = localStorage.getItem("qort_notif") === "1";
 let slotHoldState = {}; // { idx: { heldAt, timeoutId, intervalId } }
 let isSyncBarOpen = false;
 
+// Hybrid Direct HLS + Kick Embed State
+let defaultStreamMode = localStorage.getItem("qort_stream_mode") || "hls"; // 'hls' | 'embed'
+let slotModeOverride = {}; // { idx: 'hls' | 'embed' }
+let hlsInstances = {};     // { idx: Hls }
+let slotLoadTokens = {};   // { idx: number }
+let slotLoadedKey = {};    // { idx: string }
+
 // Auto-DJ state
 let autoDjTimer = null;
 let autoDjCountdown = 60;
@@ -1070,6 +1108,7 @@ function restoreSettings() {
       }
     }
   } catch (e) {}
+  updateGlobalStreamModeUI();
 }
 
 // --- Resizable Chat Handle ---
@@ -1126,6 +1165,72 @@ function setLayout(layout) {
   saveSessionState();
 }
 
+function updateGlobalStreamModeUI() {
+  const btn = document.getElementById("globalStreamModeBtn");
+  if (!btn) return;
+  if (defaultStreamMode === "hls") {
+    btn.classList.add("active");
+    btn.textContent = "⚡ بث مباشر (HLS)";
+  } else {
+    btn.classList.remove("active");
+    btn.textContent = "🎬 مشغل Kick (Embed)";
+  }
+}
+
+function toggleGlobalStreamMode() {
+  defaultStreamMode = defaultStreamMode === "hls" ? "embed" : "hls";
+  localStorage.setItem("qort_stream_mode", defaultStreamMode);
+  slotModeOverride = {};
+  slotLoadedKey = {};
+  updateGlobalStreamModeUI();
+  syncAllSlots();
+  toast(defaultStreamMode === "hls"
+    ? "تم تفعيل وضع البث المباشر (HLS) بأعلى جودة ⚡"
+    : "تم التبديل إلى مشغل Kick الرسمي (Embed) 🎬");
+}
+
+function getEffectiveSlotMode(i, ch) {
+  if (!ch) return defaultStreamMode;
+  if (/^https?:\/\/.+\.m3u8(\?.*)?$/i.test(ch)) return "hls";
+  if (/kick\.com\/([^/?#]+\?clip=|clips\/|video\/)/i.test(ch)) return "embed";
+  return slotModeOverride[i] || defaultStreamMode;
+}
+
+function toggleSlotStreamMode(i) {
+  const ch = activeChannels[i];
+  if (!ch) return;
+  if (/kick\.com\/([^/?#]+\?clip=|clips\/|video\/)/i.test(ch)) {
+    return toast("الكليبات والـ VOD تعمل عبر مشغل Kick فقط", "err");
+  }
+  const cur = getEffectiveSlotMode(i, ch);
+  const next = cur === "hls" ? "embed" : "hls";
+  slotModeOverride[i] = next;
+  slotLoadedKey[i] = "";
+  syncAllSlots();
+  toast(next === "hls" ? `تم تحويل ${ch} إلى البث المباشر (HLS) ⚡` : `تم تحويل ${ch} إلى مشغل Kick 🎬`);
+}
+
+function destroySlotHls(i) {
+  if (hlsInstances[i]) {
+    try { hlsInstances[i].destroy(); } catch (e) {}
+    delete hlsInstances[i];
+  }
+  const video = document.getElementById(`hlsVideo-${i}`);
+  if (video) {
+    try { video.pause(); } catch (e) {}
+    video.removeAttribute("src");
+    video.load();
+    video.style.display = "none";
+  }
+  const qSel = document.getElementById(`slotQuality-${i}`);
+  if (qSel) {
+    qSel.style.display = "none";
+    qSel.innerHTML = "";
+  }
+  const loadEl = document.getElementById(`slotLoading-${i}`);
+  if (loadEl) loadEl.classList.remove("show");
+}
+
 function buildSlotsDOM() {
   const grid = document.getElementById("videoGrid");
   grid.className = `video-grid layout-${currentLayout}`;
@@ -1149,14 +1254,23 @@ function buildSlotsDOM() {
 
     slot.innerHTML = `
       <div class="slot-bar">
-        <div class="slot-title" title="اسحب لتبديل مكان الشاشة">⠿ <span class="slot-ch-name">شاشة ${i + 1}</span></div>
+        <div class="slot-title" title="اسحب لتبديل مكان الشاشة">
+          ⠿ <span class="slot-ch-name">شاشة ${i + 1}</span>
+          <span class="slot-engine-badge" id="slotBadge-${i}">⚡ HLS</span>
+        </div>
         <div class="slot-actions">
+          <select class="slot-quality-select" id="slotQuality-${i}" onchange="setSlotHlsQuality(${i}, this.value)" onclick="event.stopPropagation()" title="اختيار جودة البث" style="display:none"></select>
+          <button class="slot-btn" id="slotModeBtn-${i}" onclick="event.stopPropagation(); toggleSlotStreamMode(${i})" title="التبديل بين البث المباشر (HLS) ومشغل Kick (Embed)">🔄 Embed</button>
           <button class="slot-btn" onclick="event.stopPropagation(); switchChatTo(${i})" title="عرض شات هذه القناة">💬 شات</button>
           <button class="slot-btn" onclick="event.stopPropagation(); holdSlotForSync(${i})" title="تجميد البث لمطابقة التوقيت مع الشاشات الأخرى">⏸ مزامنة</button>
           <button class="slot-btn" onclick="event.stopPropagation(); promoteToMain(${i})" title="تثبيت كشاشة رئيسية">⭐</button>
           <button class="slot-btn" onclick="event.stopPropagation(); expandSlot(${i})" title="ملء الشاشة">⛶</button>
           <button class="slot-btn del" onclick="event.stopPropagation(); removeSlot(${i})" title="إغلاق هذه الشاشة">✕</button>
         </div>
+      </div>
+      <div class="slot-loading-overlay" id="slotLoading-${i}" onclick="event.stopPropagation()">
+        <div class="mini-spin"></div>
+        <span id="slotLoadingTxt-${i}">⚡ جاري سحب البث بأعلى جودة من Kick...</span>
       </div>
       <div class="sync-hold-overlay" id="syncOverlay-${i}" onclick="event.stopPropagation()">
         <div style="font-size:13px;color:var(--muted)">⏸ تم تثبيت <strong style="color:var(--text)" class="hold-ch-label"></strong> لمزامنة التوقيت</div>
@@ -1169,6 +1283,7 @@ function buildSlotsDOM() {
         <span class="plus">＋</span>
         <span>شاشة ${i + 1} فارغة — اختر ستريمر</span>
       </div>
+      <video class="hls-video" id="hlsVideo-${i}" controls playsinline style="display:none"></video>
       <iframe data-loaded="" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" style="display:none"></iframe>
     `;
     grid.appendChild(slot);
@@ -1191,19 +1306,23 @@ function syncAllSlots() {
     const holdLabel = slot.querySelector(".hold-ch-label");
 
     if (ch) {
-      nameSpan.textContent = ch;
-      if (holdLabel) holdLabel.textContent = ch;
+      nameSpan.textContent = ch.startsWith("http") ? "بث مباشر" : ch;
+      if (holdLabel) holdLabel.textContent = nameSpan.textContent;
       bar.style.display = "";
       empty.style.display = "none";
+
       if (!slotHoldState[i]) {
-        iframe.style.display = "block";
-        if (iframe.dataset.loaded !== ch) {
-          iframe.src = buildEmbedUrl(ch);
-          iframe.dataset.loaded = ch;
+        const mode = getEffectiveSlotMode(i, ch);
+        const key = `${mode}::${ch}`;
+        if (slotLoadedKey[i] !== key) {
+          slotLoadedKey[i] = key;
+          mountSlotStream(i, ch, mode);
         }
       }
     } else {
       releaseSlotSync(i, true);
+      destroySlotHls(i);
+      slotLoadedKey[i] = "";
       nameSpan.textContent = `شاشة ${i + 1}`;
       bar.style.display = "none";
       empty.style.display = "flex";
@@ -1218,6 +1337,272 @@ function syncAllSlots() {
   updateNowPlayingFooter();
   updateMultiStreamTools();
   syncChatTabs();
+}
+
+function updateSlotEngineControls(i, mode, statusLabel = "") {
+  const badge = document.getElementById(`slotBadge-${i}`);
+  const modeBtn = document.getElementById(`slotModeBtn-${i}`);
+  const qSel = document.getElementById(`slotQuality-${i}`);
+  if (!badge || !modeBtn) return;
+
+  if (mode === "hls") {
+    badge.classList.remove("embed");
+    badge.textContent = statusLabel || "⚡ HLS";
+    modeBtn.textContent = "🎬 Embed";
+    modeBtn.title = "التبديل إلى مشغل Kick الرسمي (Embed)";
+  } else {
+    badge.classList.add("embed");
+    badge.textContent = statusLabel || "🎬 Embed";
+    modeBtn.textContent = "⚡ HLS";
+    modeBtn.title = "تجربة البث المباشر الخام (HLS) بأعلى جودة";
+    if (qSel) qSel.style.display = "none";
+  }
+}
+
+async function resolveKickPlaybackUrl(rawInput) {
+  if (/^https?:\/\/.+\.m3u8(\?.*)?$/i.test(rawInput)) {
+    return { ok: true, url: rawInput };
+  }
+  if (/kick\.com\/([^/?#]+\?clip=|clips\/|video\/)/i.test(rawInput)) {
+    return { ok: false, reason: "clip_or_vod" };
+  }
+
+  const slug = encodeURIComponent(rawInput.toLowerCase());
+  const endpoints = [
+    `https://kick.com/api/v2/channels/${slug}`,
+    `https://kick.com/api/v1/channels/${slug}`
+  ];
+
+  // Try direct fetch first (works if browser/extension permits CORS), then proxies
+  for (const apiUrl of endpoints) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 2200);
+      const res = await fetch(apiUrl, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) {
+        const data = await res.json();
+        if (data) {
+          if (data.livestream === null) return { ok: false, reason: "offline" };
+          const pUrl = data.playback_url || data.livestream?.playback_url;
+          if (pUrl) return { ok: true, url: pUrl };
+        }
+      }
+    } catch (e) {}
+  }
+
+  const proxyBuilders = [
+    u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+    u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+    u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+  ];
+
+  for (const apiUrl of endpoints) {
+    for (const buildProxy of proxyBuilders) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4800);
+        const res = await fetch(buildProxy(apiUrl), { signal: ctrl.signal });
+        clearTimeout(t);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (!data) continue;
+        if (data.livestream === null) return { ok: false, reason: "offline" };
+        const pUrl = data.playback_url || data.livestream?.playback_url;
+        if (pUrl) return { ok: true, url: pUrl };
+      } catch (e) {}
+    }
+  }
+
+  return { ok: false, reason: "cloudflare" };
+}
+
+async function mountSlotStream(i, ch, mode) {
+  const token = (slotLoadTokens[i] || 0) + 1;
+  slotLoadTokens[i] = token;
+
+  const slot = document.querySelectorAll("#videoGrid .video-slot")[i];
+  if (!slot) return;
+  const iframe = slot.querySelector("iframe");
+  const loadEl = document.getElementById(`slotLoading-${i}`);
+  const loadTxt = document.getElementById(`slotLoadingTxt-${i}`);
+
+  if (mode === "embed") {
+    destroySlotHls(i);
+    updateSlotEngineControls(i, "embed");
+    iframe.style.display = "block";
+    const embedUrl = buildEmbedUrl(ch);
+    if (iframe.dataset.loaded !== embedUrl) {
+      iframe.src = embedUrl;
+      iframe.dataset.loaded = embedUrl;
+    }
+    return;
+  }
+
+  // Direct HLS Mode
+  destroySlotHls(i);
+  iframe.style.display = "none";
+  iframe.src = "about:blank";
+  iframe.dataset.loaded = "";
+  updateSlotEngineControls(i, "hls", "⚡ جاري الاتصال...");
+
+  if (loadTxt) loadTxt.textContent = `⚡ جاري سحب البث بأعلى جودة لقناة ${ch}...`;
+  if (loadEl) loadEl.classList.add("show");
+
+  const resolved = await resolveKickPlaybackUrl(ch);
+  if (slotLoadTokens[i] !== token) return; // Stale request
+
+  if (!resolved.ok || !resolved.url) {
+    if (loadEl) loadEl.classList.remove("show");
+    slotModeOverride[i] = "embed";
+    slotLoadedKey[i] = `embed::${ch}`;
+    updateSlotEngineControls(i, "embed", "🎬 Embed (تلقائي)");
+    iframe.style.display = "block";
+    const embedUrl = buildEmbedUrl(ch);
+    iframe.src = embedUrl;
+    iframe.dataset.loaded = embedUrl;
+
+    if (resolved.reason === "offline") {
+      toast(`${ch} غير متصل حالياً — تم التحويل إلى مشغل Kick`);
+    } else if (resolved.reason === "cloudflare") {
+      toast(`حماية Cloudflare منعت سحب رابط HLS لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+    }
+    return;
+  }
+
+  attachHlsToSlot(i, ch, resolved.url, token);
+}
+
+function attachHlsToSlot(i, ch, m3u8Url, token) {
+  const slot = document.querySelectorAll("#videoGrid .video-slot")[i];
+  const video = document.getElementById(`hlsVideo-${i}`);
+  const loadEl = document.getElementById(`slotLoading-${i}`);
+  const qSel = document.getElementById(`slotQuality-${i}`);
+  const iframe = slot.querySelector("iframe");
+
+  video.style.display = "block";
+
+  const fallbackToEmbed = msg => {
+    if (slotLoadTokens[i] !== token) return;
+    destroySlotHls(i);
+    slotModeOverride[i] = "embed";
+    slotLoadedKey[i] = `embed::${ch}`;
+    updateSlotEngineControls(i, "embed", "🎬 Embed (تلقائي)");
+    iframe.style.display = "block";
+    const embedUrl = buildEmbedUrl(ch);
+    iframe.src = embedUrl;
+    iframe.dataset.loaded = embedUrl;
+    if (msg) toast(msg);
+  };
+
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: true,
+      backBufferLength: 30,
+      maxBufferLength: 20,
+      capLevelToPlayerSize: false
+    });
+    hlsInstances[i] = hls;
+    hls.loadSource(m3u8Url);
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+      if (slotLoadTokens[i] !== token) { hls.destroy(); return; }
+      if (loadEl) loadEl.classList.remove("show");
+
+      const levels = (data.levels || []).map((lvl, idx) => {
+        const h = lvl.height || 0;
+        const fpsRaw = lvl.frameRate || (lvl.attrs && parseFloat(lvl.attrs["FRAME-RATE"])) || 0;
+        const fps = fpsRaw >= 50 ? 60 : (fpsRaw > 0 ? Math.round(fpsRaw) : 0);
+        const label = h ? `${h}p${fps >= 50 ? "60" : ""}` : (lvl.name || `مستوى ${idx + 1}`);
+        return { idx, height: h, bitrate: lvl.bitrate || 0, label };
+      }).sort((a, b) => (b.height - a.height) || (b.bitrate - a.bitrate));
+
+      if (levels.length && qSel) {
+        const highest = levels[0];
+        // Lock to highest available quality immediately
+        hls.currentLevel = highest.idx;
+        hls.loadLevel = highest.idx;
+        hls.nextLevel = highest.idx;
+
+        qSel.innerHTML = "";
+        levels.forEach((lvl, pos) => {
+          const opt = document.createElement("option");
+          opt.value = String(lvl.idx);
+          opt.textContent = pos === 0 ? `${lvl.label} ★ (الأعلى)` : lvl.label;
+          if (pos === 0) opt.selected = true;
+          qSel.appendChild(opt);
+        });
+        const autoOpt = document.createElement("option");
+        autoOpt.value = "-1";
+        autoOpt.textContent = "Auto (تلقائي)";
+        qSel.appendChild(autoOpt);
+        qSel.style.display = "inline-block";
+
+        updateSlotEngineControls(i, "hls", `⚡ ${highest.label}`);
+      } else {
+        updateSlotEngineControls(i, "hls", "⚡ HLS مباشر");
+      }
+
+      video.play().catch(() => {
+        video.muted = true;
+        video.play().catch(() => {});
+        toast(`تم تشغيل ${ch} صامتاً بسبب قيود المتصفح — اضغط على الصوت لتفعيله 🔊`);
+      });
+    });
+
+    hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+      if (slotLoadTokens[i] !== token) return;
+      const lvl = hls.levels && hls.levels[data.level];
+      if (lvl && lvl.height) {
+        const fpsRaw = lvl.frameRate || (lvl.attrs && parseFloat(lvl.attrs["FRAME-RATE"])) || 0;
+        const label = `${lvl.height}p${fpsRaw >= 50 ? "60" : ""}`;
+        updateSlotEngineControls(i, "hls", `⚡ ${label}`);
+      }
+    });
+
+    let mediaRecoveryAttempts = 0;
+    hls.on(Hls.Events.ERROR, (event, data) => {
+      if (!data.fatal || slotLoadTokens[i] !== token) return;
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 1) {
+        mediaRecoveryAttempts++;
+        hls.recoverMediaError();
+        return;
+      }
+      fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+    });
+  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    // Native HLS (Safari / iOS)
+    video.src = m3u8Url;
+    video.onloadedmetadata = () => {
+      if (slotLoadTokens[i] !== token) return;
+      if (loadEl) loadEl.classList.remove("show");
+      updateSlotEngineControls(i, "hls", "⚡ HLS مباشر");
+      video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
+    };
+    video.onerror = () => fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل لمشغل Kick 🎬`);
+  } else {
+    fallbackToEmbed("متصفحك لا يدعم HLS — تم التحويل لمشغل Kick 🎬");
+  }
+}
+
+function setSlotHlsQuality(i, valStr) {
+  const hls = hlsInstances[i];
+  if (!hls) return;
+  const levelIdx = parseInt(valStr, 10);
+  if (isNaN(levelIdx)) return;
+  hls.currentLevel = levelIdx;
+  hls.loadLevel = levelIdx;
+  hls.nextLevel = levelIdx;
+  if (levelIdx === -1) {
+    updateSlotEngineControls(i, "hls", "⚡ Auto");
+    toast("تم ضبط الجودة على الوضع التلقائي (Auto)");
+  } else {
+    const lvl = hls.levels && hls.levels[levelIdx];
+    const h = lvl?.height ? `${lvl.height}p` : "";
+    toast(`تم تثبيت الجودة على ${h || "المستوى المختار"} ⚡`);
+  }
 }
 
 function buildEmbedUrl(rawInput) {
@@ -1259,7 +1644,7 @@ function renderSyncSlotsList() {
     const chip = document.createElement("div");
     chip.className = "sync-chip";
     chip.innerHTML = `
-      <span style="font-weight:800;color:var(--text)">${escapeHtml(ch)}</span>
+      <span style="font-weight:800;color:var(--text)">${escapeHtml(ch.startsWith("http") ? "بث مباشر" : ch)}</span>
       ${isHeld
         ? `<button class="btn primary xs" onclick="releaseSlotSync(${i})">▶ استئناف</button>`
         : `<button class="btn ghost xs" onclick="holdSlotForSync(${i})">⏸ تثبيت</button>
@@ -1280,6 +1665,8 @@ function holdSlotForSync(i, autoReleaseSec = 0) {
   const overlay = document.getElementById(`syncOverlay-${i}`);
   const timerEl = document.getElementById(`syncTimer-${i}`);
 
+  destroySlotHls(i);
+  slotLoadedKey[i] = "";
   iframe.src = "about:blank";
   iframe.dataset.loaded = "";
   iframe.style.display = "none";
@@ -1316,26 +1703,24 @@ function releaseSlotSync(i, silent = false) {
   if (overlay) overlay.classList.remove("show");
 
   if (!silent && activeChannels[i]) {
-    const slot = document.querySelectorAll("#videoGrid .video-slot")[i];
-    const iframe = slot.querySelector("iframe");
-    iframe.style.display = "block";
-    iframe.src = buildEmbedUrl(activeChannels[i]);
-    iframe.dataset.loaded = activeChannels[i];
+    const ch = activeChannels[i];
+    const mode = getEffectiveSlotMode(i, ch);
+    slotLoadedKey[i] = `${mode}::${ch}`;
+    mountSlotStream(i, ch, mode);
     renderSyncSlotsList();
-    toast(`تمت مزامنة واستئناف ${activeChannels[i]} ▶`);
+    toast(`تمت مزامنة واستئناف ${ch} ▶`);
   }
 }
 
 function syncReloadAll() {
   const needed = getSlotCount(currentLayout);
-  const slots = document.querySelectorAll("#videoGrid .video-slot");
   for (let i = 0; i < needed; i++) {
     releaseSlotSync(i, true);
     if (activeChannels[i]) {
-      const iframe = slots[i].querySelector("iframe");
-      iframe.style.display = "block";
-      iframe.src = buildEmbedUrl(activeChannels[i]);
-      iframe.dataset.loaded = activeChannels[i];
+      const ch = activeChannels[i];
+      const mode = getEffectiveSlotMode(i, ch);
+      slotLoadedKey[i] = `${mode}::${ch}`;
+      mountSlotStream(i, ch, mode);
     }
   }
   renderSyncSlotsList();
@@ -1412,9 +1797,18 @@ function focusSearchForSlot(i) {
 }
 
 function swapSlots(a, b) {
+  destroySlotHls(a);
+  destroySlotHls(b);
   const temp = activeChannels[a] || null;
   activeChannels[a] = activeChannels[b] || null;
   activeChannels[b] = temp;
+
+  const tempMode = slotModeOverride[a];
+  slotModeOverride[a] = slotModeOverride[b];
+  slotModeOverride[b] = tempMode;
+
+  slotLoadedKey[a] = "";
+  slotLoadedKey[b] = "";
   selectedSlot = b;
   syncAllSlots();
   saveSessionState();
@@ -1427,6 +1821,9 @@ function promoteToMain(i) {
 }
 
 function removeSlot(i) {
+  destroySlotHls(i);
+  delete slotModeOverride[i];
+  slotLoadedKey[i] = "";
   activeChannels[i] = null;
   if (activeChatIndex === i) {
     const nextIdx = activeChannels.findIndex(Boolean);
@@ -1480,7 +1877,8 @@ function updateNowPlayingFooter() {
   const np = document.getElementById("nowPlaying");
   const ls = document.getElementById("liveState");
   if (visible.length) {
-    np.innerHTML = `تشغيل (${visible.length}): <span style="color:var(--accent);font-weight:800">${visible.map(escapeHtml).join("  •  ")}</span>`;
+    const labels = visible.map(v => v.startsWith("http") && v.includes(".m3u8") ? "بث مباشر HLS" : v);
+    np.innerHTML = `تشغيل (${visible.length}): <span style="color:var(--accent);font-weight:800">${labels.map(escapeHtml).join("  •  ")}</span>`;
     ls.textContent = "● LIVE";
   } else {
     np.textContent = "لم يتم اختيار قناة بعد — اختر ستريمر أو اكتب اسمه بالأعلى";
@@ -1956,6 +2354,7 @@ function importBackup(e) {
 function esc(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 function cleanChannel(raw) {
   const trimmed = raw.trim();
+  if (/^https?:\/\/.+\.m3u8(\?.*)?$/i.test(trimmed)) return trimmed;
   if (/kick\.com\/([^/?#]+\?clip=|clips\/|video\/)/i.test(trimmed)) return trimmed;
   return trimmed.replace(/^https?:\/\/(www\.)?kick\.com\//i, "").replace(/^\/+/, "").replace(/[/?#].*$/, "").trim();
 }
