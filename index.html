@@ -318,7 +318,7 @@ body.resizing-chat .chat-resizer::after{background:var(--accent);height:80px}
 /* Per-Screen Mini Control Bar */
 .slot-bar{
   position:absolute;top:8px;right:8px;left:8px;z-index:15;
-  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
   padding:5px 9px;border-radius:10px;
   background:rgba(7,11,9,.86);backdrop-filter:blur(8px);
   border:1px solid rgba(255,255,255,.1);
@@ -328,7 +328,7 @@ body.resizing-chat .chat-resizer::after{background:var(--accent);height:80px}
 .video-slot.selected .slot-bar{opacity:1;transform:none;pointer-events:auto}
 .slot-title{
   font-size:12px;font-weight:800;color:var(--accent);
-  display:flex;align-items:center;gap:6px;cursor:grab;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  display:flex;align-items:center;gap:6px;cursor:grab;white-space:nowrap;flex-shrink:0;
 }
 .slot-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .slot-btn{
@@ -1359,6 +1359,92 @@ function updateSlotEngineControls(i, mode, statusLabel = "") {
   }
 }
 
+const CORS_PROXY_BUILDERS = [
+  u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+  u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+];
+
+class HybridCorsLoader {
+  constructor(config) {
+    this.config = config;
+    this.ctrl = new AbortController();
+    this.stats = {
+      aborted: false,
+      loaded: 0,
+      retry: 0,
+      total: 0,
+      chunkCount: 0,
+      bwEstimate: 0,
+      loading: { start: 0, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 }
+    };
+  }
+
+  destroy() {
+    this.abort();
+  }
+
+  abort() {
+    this.stats.aborted = true;
+    try { this.ctrl.abort(); } catch (e) {}
+  }
+
+  async load(context, config, callbacks) {
+    const startTime = performance.now();
+    this.stats.loading.start = startTime;
+    const isBinary = context.responseType === "arraybuffer";
+    const reqHeaders = {};
+    if (context.rangeStart !== undefined) {
+      reqHeaders["Range"] = `bytes=${context.rangeStart}-${context.rangeEnd ? context.rangeEnd - 1 : ""}`;
+    }
+
+    const candidates = [context.url, ...CORS_PROXY_BUILDERS.map(fn => fn(context.url))];
+
+    for (let idx = 0; idx < candidates.length; idx++) {
+      if (this.stats.aborted) return;
+      const targetUrl = candidates[idx];
+      try {
+        const res = await fetch(targetUrl, {
+          signal: this.ctrl.signal,
+          headers: idx === 0 ? reqHeaders : undefined
+        });
+        if (!res.ok) continue;
+
+        const firstByteTime = performance.now();
+        if (isBinary) {
+          const buf = await res.arrayBuffer();
+          if (!buf || buf.byteLength === 0) continue;
+          const endTime = performance.now();
+          this.stats.loading.first = firstByteTime;
+          this.stats.loading.end = endTime;
+          this.stats.loaded = buf.byteLength;
+          this.stats.total = buf.byteLength;
+          callbacks.onSuccess({ url: context.url, data: buf }, this.stats, context, null);
+          return;
+        } else {
+          const txt = await res.text();
+          if (!txt || !txt.includes("#EXTM3U")) continue;
+          const endTime = performance.now();
+          this.stats.loading.first = firstByteTime;
+          this.stats.loading.end = endTime;
+          this.stats.loaded = txt.length;
+          this.stats.total = txt.length;
+          callbacks.onSuccess({ url: context.url, data: txt }, this.stats, context, null);
+          return;
+        }
+      } catch (err) {
+        if (this.stats.aborted) return;
+      }
+    }
+
+    if (!this.stats.aborted) {
+      callbacks.onError({ code: 0, text: "Failed to load HLS resource" }, context, null, this.stats);
+    }
+  }
+}
+
 async function resolveKickPlaybackUrl(rawInput) {
   if (/^https?:\/\/.+\.m3u8(\?.*)?$/i.test(rawInput)) {
     return { ok: true, url: rawInput };
@@ -1373,7 +1459,7 @@ async function resolveKickPlaybackUrl(rawInput) {
     `https://kick.com/api/v1/channels/${slug}`
   ];
 
-  // Try direct fetch first (works if browser/extension permits CORS), then proxies
+  // Try direct fetch first
   for (const apiUrl of endpoints) {
     try {
       const ctrl = new AbortController();
@@ -1391,18 +1477,14 @@ async function resolveKickPlaybackUrl(rawInput) {
     } catch (e) {}
   }
 
-  const proxyBuilders = [
-    u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-    u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-    u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
-  ];
-
+  // Try CORS proxies with cache-buster so live status is fresh
   for (const apiUrl of endpoints) {
-    for (const buildProxy of proxyBuilders) {
+    const freshUrl = `${apiUrl}?_t=${Date.now()}`;
+    for (const buildProxy of CORS_PROXY_BUILDERS) {
       try {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 4800);
-        const res = await fetch(buildProxy(apiUrl), { signal: ctrl.signal });
+        const t = setTimeout(() => ctrl.abort(), 5000);
+        const res = await fetch(buildProxy(freshUrl), { signal: ctrl.signal });
         clearTimeout(t);
         if (!res.ok) continue;
         const data = await res.json();
@@ -1450,7 +1532,7 @@ async function mountSlotStream(i, ch, mode) {
   if (loadEl) loadEl.classList.add("show");
 
   const resolved = await resolveKickPlaybackUrl(ch);
-  if (slotLoadTokens[i] !== token) return; // Stale request
+  if (slotLoadTokens[i] !== token) return;
 
   if (!resolved.ok || !resolved.url) {
     if (loadEl) loadEl.classList.remove("show");
@@ -1495,13 +1577,45 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
     if (msg) toast(msg);
   };
 
+  const tryNativeHlsFallback = () => {
+    if (slotLoadTokens[i] !== token) return;
+    if (hlsInstances[i]) {
+      try { hlsInstances[i].destroy(); } catch (e) {}
+      delete hlsInstances[i];
+    }
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+      }, 4500);
+      video.src = m3u8Url;
+      video.onloadedmetadata = () => {
+        if (slotLoadTokens[i] !== token) return;
+        settled = true;
+        clearTimeout(timer);
+        if (loadEl) loadEl.classList.remove("show");
+        updateSlotEngineControls(i, "hls", "⚡ HLS مباشر");
+        video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
+      };
+      video.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+      };
+    } else {
+      fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+    }
+  };
+
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({
-      enableWorker: true,
+      enableWorker: false,
       lowLatencyMode: true,
       backBufferLength: 30,
       maxBufferLength: 20,
-      capLevelToPlayerSize: false
+      capLevelToPlayerSize: false,
+      loader: HybridCorsLoader
     });
     hlsInstances[i] = hls;
     hls.loadSource(m3u8Url);
@@ -1521,7 +1635,6 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
 
       if (levels.length && qSel) {
         const highest = levels[0];
-        // Lock to highest available quality immediately
         hls.currentLevel = highest.idx;
         hls.loadLevel = highest.idx;
         hls.nextLevel = highest.idx;
@@ -1570,20 +1683,10 @@ function attachHlsToSlot(i, ch, m3u8Url, token) {
         hls.recoverMediaError();
         return;
       }
-      fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل تلقائياً لمشغل Kick 🎬`);
+      tryNativeHlsFallback();
     });
-  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    // Native HLS (Safari / iOS)
-    video.src = m3u8Url;
-    video.onloadedmetadata = () => {
-      if (slotLoadTokens[i] !== token) return;
-      if (loadEl) loadEl.classList.remove("show");
-      updateSlotEngineControls(i, "hls", "⚡ HLS مباشر");
-      video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
-    };
-    video.onerror = () => fallbackToEmbed(`تعذّر تشغيل البث المباشر لـ ${ch} — تم التحويل لمشغل Kick 🎬`);
   } else {
-    fallbackToEmbed("متصفحك لا يدعم HLS — تم التحويل لمشغل Kick 🎬");
+    tryNativeHlsFallback();
   }
 }
 
@@ -2059,15 +2162,20 @@ async function runAutocomplete(query) {
 
 // --- Parallel Live Status & Notifications ---
 async function fetchKickJson(targetUrl) {
-  const proxies = [
-    u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-    u => `https://corsproxy.io/?${encodeURIComponent(u)}`
-  ];
-  for (const makeUrl of proxies) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2000);
+    const res = await fetch(targetUrl, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (res.ok) return await res.json();
+  } catch (e) {}
+
+  const freshUrl = targetUrl + (targetUrl.includes("?") ? "&" : "?") + "_t=" + Date.now();
+  for (const makeUrl of CORS_PROXY_BUILDERS) {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 5500);
-      const res = await fetch(makeUrl(targetUrl), { signal: ctrl.signal });
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(makeUrl(freshUrl), { signal: ctrl.signal });
       clearTimeout(t);
       if (!res.ok) continue;
       return await res.json();
