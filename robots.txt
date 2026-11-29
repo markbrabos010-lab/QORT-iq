@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://markbrabos010-lab.github.io/QORT-iq/sitemap.xml
