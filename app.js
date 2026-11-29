@@ -6,21 +6,17 @@
    - HLS Live DVR Time-Shift & Direct Buffer Clipping (No Screen Share)
    - Screen Recorder, Moment Markers, Auto-Clip Ring Buffer & Montage Studio
    - Picture-in-Picture (PiP), Screen Wake Lock, Auto-DJ & Stream Sync
-   - Google Identity Services (GIS) Sign-In + Local Profile
+   - Local Profile & Custom Avatars
    - Full Bilingual UI (Arabic RTL / English LTR)
    - Live Discovery Categories & Kick Channel Status Checker
    - IndexedDB Clip Storage, Themes/OLED, Hotkeys, Backup & PWA
    ========================================================= */
-
-const DEFAULT_GOOGLE_CLIENT_ID = "65037546714-2rn219roir3v692q4c8bms2to36ctudq.apps.googleusercontent.com";
 
 const STORAGE_KEYS = {
   FAVORITES: "qort_pro_favorites_v2",
   GROUPS: "qort_pro_groups_v2",
   HISTORY: "qort_pro_history_v2",
   PROFILE: "qort_pro_profile_v2",
-  GOOGLE_USER: "qort_pro_google_user_v1",
-  GOOGLE_CID: "qort_pro_google_cid_v1",
   STATS: "qort_pro_stats_v2",
   SETTINGS: "qort_pro_settings_v2",
   KEYBINDS: "qort_pro_keybinds_v2"
@@ -119,16 +115,11 @@ const I18N = {
     btn_montage: "🎬 صانع المونتاج",
     btn_upload_video: "⬆ رفع فيديو",
     clips_filter_placeholder: "🔍 تصفية بالاسم أو الستريمر...",
-    stab_account: "👤 الحساب وتسجيل الدخول",
+    stab_account: "👤 الحساب والملف الشخصي",
     stab_stats: "📊 الإحصائيات والنشاط",
     stab_appearance: "🎨 المظهر واللغة والبث",
     stab_hotkeys: "⌨️ الاختصارات والنسخ",
-    account_panel_title: "👤 الحساب وتسجيل الدخول بحساب Google",
-    google_signin_title: "تسجيل الدخول السريع عبر Google",
-    google_signin_desc: "اربط حسابك في Google لعرض اسمك وصورتك الرسمية تلقائياً في QORT Pro",
-    btn_google_signout: "🚪 تسجيل الخروج",
-    google_cid_summary: "🔑 إعدادات مفتاح Google Client ID (مُفعّل وجاهز)",
-    btn_update_cid: "تحديث المفتاح",
+    account_panel_title: "👤 الحساب والملف الشخصي",
     lbl_display_name: "الاسم المعروض في التطبيق",
     lbl_kick_user: "اسم حسابك على Kick (اختياري)",
     lbl_bio: "نبذة قصيرة",
@@ -266,16 +257,11 @@ const I18N = {
     btn_montage: "🎬 Montage Maker",
     btn_upload_video: "⬆ Upload Video",
     clips_filter_placeholder: "🔍 Filter by title or streamer...",
-    stab_account: "👤 Account & Google Sign-In",
+    stab_account: "👤 Account & Profile",
     stab_stats: "📊 Watch Stats & Activity",
     stab_appearance: "🎨 Theme, Language & Player",
     stab_hotkeys: "⌨️ Hotkeys & Backup",
-    account_panel_title: "👤 Account & Google Sign-In",
-    google_signin_title: "Quick Sign-In with Google",
-    google_signin_desc: "Connect your Google account to sync your display name and official avatar in QORT Pro",
-    btn_google_signout: "🚪 Sign Out",
-    google_cid_summary: "🔑 Google Client ID Configuration (Active & Ready)",
-    btn_update_cid: "Update Client ID",
+    account_panel_title: "👤 Account & Profile",
     lbl_display_name: "Display Name",
     lbl_kick_user: "Your Kick Username (Optional)",
     lbl_bio: "Short Bio",
@@ -375,8 +361,6 @@ const state = {
     avatarUrl: "",
     presetIcon: ""
   },
-  googleUser: null,
-  googleClientId: DEFAULT_GOOGLE_CLIENT_ID,
   stats: {
     totalSeconds: 0,
     byChannel: {}
@@ -492,12 +476,6 @@ function loadSavedState() {
 
     const prof = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE) || "null");
     if (prof) state.profile = { ...state.profile, ...prof };
-
-    const gUser = JSON.parse(localStorage.getItem(STORAGE_KEYS.GOOGLE_USER) || "null");
-    if (gUser) state.googleUser = gUser;
-
-    const gCid = localStorage.getItem(STORAGE_KEYS.GOOGLE_CID);
-    if (gCid) state.googleClientId = gCid;
 
     const stats = JSON.parse(localStorage.getItem(STORAGE_KEYS.STATS) || "null");
     if (stats) state.stats = { totalSeconds: stats.totalSeconds || 0, byChannel: stats.byChannel || {} };
@@ -690,144 +668,13 @@ function toggleStickyMobile() {
 }
 
 /* =========================================================
-   GOOGLE IDENTITY SERVICES (GIS) SIGN-IN & PROFILE
+   LOCAL USER PROFILE
    ========================================================= */
-function parseJwtPayload(token) {
-  try {
-    const base64Url = token.split(".")[1];
-    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-        .join("")
-    );
-    return JSON.parse(jsonPayload);
-  } catch (e) {
-    return null;
-  }
-}
-
-function initGoogleAuth() {
-  const cidInput = document.getElementById("googleClientIdInput");
-  if (cidInput) cidInput.value = state.googleClientId;
-
-  updateGoogleAuthUI();
-
-  const tryInit = () => {
-    if (!window.google || !google.accounts || !google.accounts.id) return false;
-    try {
-      google.accounts.id.initialize({
-        client_id: state.googleClientId,
-        callback: handleGoogleCredentialResponse,
-        auto_select: false,
-        cancel_on_tap_outside: true
-      });
-      const renderArea = document.getElementById("googleBtnRenderArea");
-      if (renderArea) {
-        renderArea.innerHTML = "";
-        google.accounts.id.renderButton(renderArea, {
-          theme: "filled_black",
-          size: "large",
-          shape: "pill",
-          text: "signin_with",
-          locale: state.lang === "en" ? "en" : "ar"
-        });
-      }
-      return true;
-    } catch (e) {
-      console.warn("Google GIS init warning:", e);
-      return false;
-    }
-  };
-
-  if (!tryInit()) {
-    let attempts = 0;
-    const poll = setInterval(() => {
-      attempts++;
-      if (tryInit() || attempts > 20) clearInterval(poll);
-    }, 500);
-  }
-}
-
-function handleGoogleCredentialResponse(response) {
-  if (!response || !response.credential) return;
-  const payload = parseJwtPayload(response.credential);
-  if (!payload) {
-    showToast("تعذر قراءة بيانات حساب Google", true);
-    return;
-  }
-  state.googleUser = {
-    name: payload.name || payload.given_name || "Google User",
-    email: payload.email || "",
-    picture: payload.picture || "",
-    sub: payload.sub || ""
-  };
-  localStorage.setItem(STORAGE_KEYS.GOOGLE_USER, JSON.stringify(state.googleUser));
-
-  // Sync display name & avatar with profile if default
-  state.profile.displayName = state.googleUser.name;
-  if (state.googleUser.picture) {
-    state.profile.avatarUrl = state.googleUser.picture;
-    state.profile.presetIcon = "";
-  }
-  localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
-
-  updateGoogleAuthUI();
-  updateProfileUI();
-  showToast(state.lang === "en" ? `Signed in as ${state.googleUser.name}` : `مرحباً ${state.googleUser.name}! تم ربط حساب Google`);
-}
-
-function signOutGoogle() {
-  state.googleUser = null;
-  localStorage.removeItem(STORAGE_KEYS.GOOGLE_USER);
-  if (window.google && google.accounts && google.accounts.id) {
-    try { google.accounts.id.disableAutoSelect(); } catch (e) {}
-  }
-  updateGoogleAuthUI();
-  updateProfileUI();
-  showToast(state.lang === "en" ? "Signed out of Google" : "تم تسجيل الخروج من حساب Google");
-}
-
-function updateGoogleClientId() {
-  const val = (document.getElementById("googleClientIdInput")?.value || "").trim();
-  if (!val || !val.includes(".apps.googleusercontent.com")) {
-    showToast("يرجى إدخال Client ID صحيح ينتهي بـ .apps.googleusercontent.com", true);
-    return;
-  }
-  state.googleClientId = val;
-  localStorage.setItem(STORAGE_KEYS.GOOGLE_CID, val);
-  initGoogleAuth();
-  showToast("تم تحديث مفتاح Google Client ID بنجاح");
-}
-
-function updateGoogleAuthUI() {
-  const signedCard = document.getElementById("googleSignedCard");
-  const btnArea = document.getElementById("googleBtnRenderArea");
-  const headerDot = document.getElementById("headerGoogleDot");
-
-  if (state.googleUser) {
-    if (signedCard) signedCard.style.display = "flex";
-    if (btnArea) btnArea.style.display = "none";
-    if (headerDot) headerDot.style.display = "inline-flex";
-    const pic = document.getElementById("googleUserPic");
-    const nameEl = document.getElementById("googleUserName");
-    const emailEl = document.getElementById("googleUserEmail");
-    if (pic) pic.src = state.googleUser.picture || "";
-    if (nameEl) nameEl.textContent = state.googleUser.name;
-    if (emailEl) emailEl.textContent = state.googleUser.email;
-  } else {
-    if (signedCard) signedCard.style.display = "none";
-    if (btnArea) btnArea.style.display = "block";
-    if (headerDot) headerDot.style.display = "none";
-  }
-}
-
 function updateProfileUI() {
-  const name = (state.googleUser?.name || state.profile.displayName || "QORT").trim();
+  const name = (state.profile.displayName || "QORT").trim();
   const kick = (state.profile.kickUser || "qort_pro").replace(/^@/, "");
   const bio = state.profile.bio || "";
-  const avatarUrl = state.profile.avatarUrl || state.googleUser?.picture || "";
+  const avatarUrl = state.profile.avatarUrl || "";
   const icon = state.profile.presetIcon || "";
 
   const headerName = document.getElementById("headerDisplayName");
@@ -2815,7 +2662,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderFavorites();
   setLayout(1);
 
-  initGoogleAuth();
   await initIndexedDB();
   startWatchTimeTracker();
 
