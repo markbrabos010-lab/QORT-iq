@@ -22,9 +22,8 @@
 <meta name="apple-mobile-web-app-title" content="QORT Pro">
 <meta name="theme-color" content="#0b0e0f" id="metaThemeColor">
 
-<!-- External Libraries: HLS.js & Google Identity Services -->
+<!-- External Library: HLS.js -->
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js'"></script>
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 
 <!-- Split Stylesheet -->
 <link rel="stylesheet" href="./style.css">
@@ -67,7 +66,6 @@
     <button class="profile-pill" id="headerProfileBtn" onclick="openSettingsSection('account')" title="الحساب وتسجيل الدخول" data-i18n-title="account_settings">
       <span class="profile-avatar-sm" id="headerAvatar">Q</span>
       <span id="headerDisplayName" data-i18n="my_account">حسابي</span>
-      <span class="google-verified-dot" id="headerGoogleDot" style="display:none;" title="متصل بحساب Google">G</span>
     </button>
 
     <button class="gear-btn" id="headerGearBtn" onclick="switchRoom('settings')" title="الإعدادات" data-i18n-title="nav_settings_plain">⚙️</button>
@@ -322,13 +320,13 @@
   </section>
 
   <!-- =========================================================
-       ROOM 5: SETTINGS, GOOGLE ACCOUNT & ANALYTICS HUB
+       ROOM 5: SETTINGS, ACCOUNT & ANALYTICS HUB
        ========================================================= -->
   <section class="room-view" id="room-settings">
     <div class="settings-layout">
       <!-- Settings Sidebar -->
       <aside class="settings-nav">
-        <button class="s-nav-btn active" data-spane="account" onclick="openSettingsSection('account')" data-i18n="stab_account">👤 الحساب وتسجيل الدخول</button>
+        <button class="s-nav-btn active" data-spane="account" onclick="openSettingsSection('account')" data-i18n="stab_account">👤 الحساب والملف الشخصي</button>
         <button class="s-nav-btn" data-spane="stats" onclick="openSettingsSection('stats')" data-i18n="stab_stats">📊 الإحصائيات والنشاط</button>
         <button class="s-nav-btn" data-spane="appearance" onclick="openSettingsSection('appearance')" data-i18n="stab_appearance">🎨 المظهر واللغة والبث</button>
         <button class="s-nav-btn" data-spane="hotkeys" onclick="openSettingsSection('hotkeys')" data-i18n="stab_hotkeys">⌨️ الاختصارات والنسخ</button>
@@ -336,47 +334,13 @@
 
       <!-- Settings Content Panes -->
       <div>
-        <!-- Pane 1: Google Sign-In & Local Profile -->
+        <!-- Pane 1: Local User Profile -->
         <div class="settings-pane active" id="spane-account">
           <div class="panel">
             <div class="panel-head">
-              <h2 data-i18n="account_panel_title">👤 الحساب وتسجيل الدخول بحساب Google</h2>
+              <h2 data-i18n="account_panel_title">👤 الحساب والملف الشخصي</h2>
               <span class="badge-pro">QORT PRO ID</span>
             </div>
-
-            <!-- Google Identity Services Sign-In Box -->
-            <div class="google-auth-box" id="googleAuthBox">
-              <div class="google-auth-header">
-                <div>
-                  <strong style="font-size:14.5px;color:var(--text);display:flex;align-items:center;gap:7px">
-                    <span class="g-logo-badge">G</span>
-                    <span data-i18n="google_signin_title">تسجيل الدخول السريع عبر Google</span>
-                  </strong>
-                  <p style="margin:4px 0 0;font-size:12px;color:var(--muted)" data-i18n="google_signin_desc">اربط حسابك في Google لعرض اسمك وصورتك الرسمية تلقائياً في QORT Pro</p>
-                </div>
-                <div id="googleBtnRenderArea"></div>
-              </div>
-
-              <!-- Active Google Session Card (Shown when signed in) -->
-              <div class="google-signed-card" id="googleSignedCard" style="display:none;">
-                <img id="googleUserPic" src="" alt="" class="google-user-pic">
-                <div style="flex:1;min-width:160px">
-                  <div style="font-weight:900;font-size:14px;color:var(--text)" id="googleUserName"></div>
-                  <div style="font-size:12px;color:var(--accent);direction:ltr;text-align:right" id="googleUserEmail"></div>
-                </div>
-                <button class="btn ghost sm" style="color:var(--danger);border-color:rgba(255,77,90,.35)" onclick="signOutGoogle()" data-i18n="btn_google_signout">🚪 تسجيل الخروج</button>
-              </div>
-
-              <!-- Configurable Client ID -->
-              <details class="google-cid-details">
-                <summary data-i18n="google_cid_summary">🔑 إعدادات مفتاح Google Client ID (مُفعّل وجاهز)</summary>
-                <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-                  <input type="text" class="clean-input" id="googleClientIdInput" value="65037546714-2rn219roir3v692q4c8bms2to36ctudq.apps.googleusercontent.com" style="flex:1;min-width:220px;direction:ltr;font-size:12px">
-                  <button class="btn primary sm" onclick="updateGoogleClientId()" data-i18n="btn_update_cid">تحديث المفتاح</button>
-                </div>
-              </details>
-            </div>
-
             <!-- Profile Preview Banner -->
             <div class="account-card-banner">
               <div class="account-avatar-lg" id="settingsAvatarPreview">Q</div>
