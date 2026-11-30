@@ -1584,6 +1584,152 @@ html, body {
     z-index: 500;
   }
 }
+
+/* ================= KICK OAUTH & OFFICIAL CHAT COMPOSER ================= */
+.kick-oauth-card {
+  background: linear-gradient(135deg, rgba(83, 252, 24, 0.08) 0%, var(--panel-2) 100%);
+  border: 1px solid rgba(83, 252, 24, 0.28);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.kick-oauth-card.connected {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, rgba(83, 252, 24, 0.14) 0%, var(--panel-2) 100%);
+}
+.kick-oauth-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 220px;
+}
+.kick-oauth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(83, 252, 24, 0.15);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.kick-login-btn {
+  background: #53fc18;
+  color: #060906;
+  border: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  padding: 9px 15px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: transform 0.14s, filter 0.14s;
+  white-space: nowrap;
+}
+.kick-login-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.kick-login-btn:active {
+  transform: scale(0.97);
+}
+
+.kick-chat-composer {
+  background: var(--bg-2);
+  border-top: 1px solid var(--border-strong);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.kick-chat-user-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.kick-chat-user-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  color: var(--accent);
+  min-width: 0;
+}
+.kick-chat-user-meta img {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.kick-chat-emojis {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.kick-emoji-btn {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kick-emoji-btn:hover {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+.kick-chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kick-chat-input-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  outline: none;
+}
+.kick-chat-input-row input:focus {
+  border-color: var(--accent);
+}
+.kick-chat-send-btn {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.kick-chat-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 </style>
 </head>
 <body>
@@ -1628,6 +1774,7 @@ html, body {
     <button class="profile-pill" id="headerProfileBtn" onclick="openSettingsSection('account')" title="الحساب وتسجيل الدخول" data-i18n-title="account_settings">
       <span class="profile-avatar-sm" id="headerAvatar">Q</span>
       <span id="headerDisplayName" data-i18n="my_account">حسابي</span>
+      <span id="headerKickDot" style="display:none;width:7px;height:7px;border-radius:50%;background:#53fc18;box-shadow:0 0 6px #53fc18;" title="متصل بحساب Kick الرسمي"></span>
     </button>
 
     <button class="gear-btn" id="headerGearBtn" onclick="switchRoom('settings')" title="الإعدادات" data-i18n-title="nav_settings_plain">⚙️</button>
@@ -1837,6 +1984,31 @@ html, body {
         <div class="chat-frames" id="chatFrames">
           <div class="chat-placeholder" id="chatEmpty" data-i18n="chat_empty">سيظهر شات القناة النشطة هنا تلقائياً</div>
         </div>
+        <div class="kick-chat-composer" id="kickChatComposer">
+          <div id="kickChatLoggedOutView" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:11.5px;color:var(--muted);">أرسل تعليقاتك مباشرة بحسابك:</span>
+            <button type="button" class="kick-login-btn" style="padding:6px 11px;font-size:12px;" onclick="loginWithKick()">🟢 دخول Kick</button>
+          </div>
+          <div id="kickChatLoggedInView" style="display:none;flex-direction:column;gap:6px;">
+            <div class="kick-chat-user-strip">
+              <div class="kick-chat-user-meta">
+                <img id="chatComposerAvatar" src="https://kick.com/img/default-profile-pictures/default2.jpeg" alt="Kick">
+                <span id="chatComposerUser">@kick</span>
+                <span id="chatComposerTarget" style="color:var(--muted);font-weight:600;"></span>
+              </div>
+              <div class="kick-chat-emojis">
+                <button type="button" class="kick-emoji-btn" onclick="insertChatEmoji('🔥')">🔥</button>
+                <button type="button" class="kick-emoji-btn" onclick="insertChatEmoji('😂')">😂</button>
+                <button type="button" class="kick-emoji-btn" onclick="insertChatEmoji('❤️')">❤️</button>
+                <button type="button" class="kick-emoji-btn" onclick="insertChatEmoji('GG')">GG</button>
+              </div>
+            </div>
+            <div class="kick-chat-input-row">
+              <input type="text" id="kickChatInput" maxlength="500" placeholder="اكتب رسالة للشات..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendKickChatMessage();}">
+              <button type="button" class="kick-chat-send-btn" id="kickChatSendBtn" onclick="sendKickChatMessage()" title="إرسال">➤</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1903,8 +2075,26 @@ html, body {
       </aside>
 
       <div>
-        <!-- Pane 1: Local User Profile -->
+        <!-- Pane 1: Official Kick OAuth + Local User Profile -->
         <div class="settings-pane active" id="spane-account">
+          <div class="kick-oauth-card" id="kickOAuthCard">
+            <div class="kick-oauth-info">
+              <div class="account-avatar-lg" id="kickOAuthAvatar" style="width:52px;height:52px;font-size:20px;background:#53fc18;color:#060906;">K</div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:15.5px;" id="kickOAuthTitle">ربط حساب Kick الرسمي</strong>
+                  <span class="kick-oauth-badge" id="kickOAuthStatusBadge">غير متصل</span>
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:4px;" id="kickOAuthDesc">
+                  سجّل الدخول بحسابك الرسمي على Kick لعرض صورتك واسمك الحقيقي وإرسال الرسائل مباشرة في الشات.
+                </div>
+              </div>
+            </div>
+            <div id="kickOAuthActions" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="kick-login-btn" onclick="loginWithKick()">🟢 تسجيل الدخول بحساب Kick</button>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-head">
               <h2 data-i18n="account_panel_title">👤 الحساب والملف الشخصي</h2>
@@ -3412,7 +3602,10 @@ function ensureChatTab(slug) {
   }
 }
 
+let activeChatSlug = '';
 function activateChatTab(slug) {
+  activeChatSlug = slug;
+  updateChatComposerTarget();
   document.querySelectorAll('.chat-tab-btn').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('#chatFrames iframe').forEach(f => f.classList.remove('active'));
   const b = document.getElementById(`chatTab_${slug}`);
@@ -4385,6 +4578,429 @@ async function installPWA() {
 }
 
 // ============================================================================
+// 10.5 OFFICIAL KICK OAUTH 2.1 (PKCE) + USER PROFILE + PUBLIC CHAT API
+// ============================================================================
+const KICK_CLIENT_ID_FALLBACK = '01M8PJFEV9H14ERHKDV3TPSNVY';
+const KICK_REDIRECT_URI = 'https://markbrabos010-lab.github.io/QORT-iq/';
+const KICK_AUTH_KEY = 'qort_pro_kick_oauth_v1';
+const KICK_PKCE_KEY = 'qort_pro_kick_pkce_v1';
+
+let kickAuth = null;
+try {
+  kickAuth = JSON.parse(localStorage.getItem(KICK_AUTH_KEY) || 'null');
+} catch (_) {
+  kickAuth = null;
+}
+
+function saveKickAuth() {
+  if (kickAuth) {
+    localStorage.setItem(KICK_AUTH_KEY, JSON.stringify(kickAuth));
+  } else {
+    localStorage.removeItem(KICK_AUTH_KEY);
+  }
+}
+
+function base64UrlEncode(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function createPkceChallengePair() {
+  const verifierBytes = new Uint8Array(64);
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = base64UrlEncode(verifierBytes);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+  const codeChallenge = base64UrlEncode(digest);
+  return { codeVerifier, codeChallenge };
+}
+
+function generateRandomState() {
+  const stateBytes = new Uint8Array(24);
+  crypto.getRandomValues(stateBytes);
+  return base64UrlEncode(stateBytes);
+}
+
+async function loginWithKick() {
+  try {
+    setBusy(true, '🟢 جاري التوجيه إلى صفحة تسجيل دخول Kick...');
+    let clientId = KICK_CLIENT_ID_FALLBACK;
+    try {
+      const cfgRes = await fetch(`${WORKER_PROXY}/kick/config`);
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json();
+        if (cfg?.client_id) clientId = cfg.client_id;
+      }
+    } catch (_) {}
+
+    const { codeVerifier, codeChallenge } = await createPkceChallengePair();
+    const state = generateRandomState();
+    const pkcePayload = JSON.stringify({
+      code_verifier: codeVerifier,
+      state,
+      return_channel: slots[activeSlotIndex]?.slug || activeChatSlug || '',
+      return_room: currentRoom || 'home',
+      ts: Date.now()
+    });
+
+    try { sessionStorage.setItem(KICK_PKCE_KEY, pkcePayload); } catch (_) {}
+    try { localStorage.setItem(KICK_PKCE_KEY, pkcePayload); } catch (_) {}
+
+    const authUrl = new URL('https://id.kick.com/oauth/authorize');
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', KICK_REDIRECT_URI);
+    authUrl.searchParams.set('scope', 'user:read chat:write');
+    authUrl.searchParams.set('code_challenge', codeChallenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('state', state);
+
+    window.location.href = authUrl.toString();
+  } catch (err) {
+    setBusy(false);
+    showToast('⚠️ تعذر بدء تسجيل الدخول عبر Kick: ' + (err?.message || ''));
+  }
+}
+
+async function refreshKickAccessToken() {
+  if (!kickAuth?.refresh_token) return false;
+  try {
+    const res = await fetch(`${WORKER_PROXY}/kick/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: kickAuth.refresh_token })
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data?.access_token) return false;
+    kickAuth.access_token = data.access_token;
+    if (data.refresh_token) kickAuth.refresh_token = data.refresh_token;
+    kickAuth.expires_at = Date.now() + ((Number(data.expires_in) || 3600) * 1000);
+    saveKickAuth();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function kickAuthedFetch(path, options = {}, allowRetry = true) {
+  if (!kickAuth?.access_token) {
+    throw new Error('Not authenticated with Kick');
+  }
+  if (kickAuth.expires_at && Date.now() > kickAuth.expires_at - 60000) {
+    await refreshKickAccessToken();
+  }
+  const headers = Object.assign({}, options.headers || {}, {
+    Authorization: `Bearer ${kickAuth.access_token}`
+  });
+  let res = await fetch(`${WORKER_PROXY}${path}`, Object.assign({}, options, { headers }));
+  if (res.status === 401 && allowRetry && kickAuth.refresh_token) {
+    const refreshed = await refreshKickAccessToken();
+    if (refreshed) {
+      headers.Authorization = `Bearer ${kickAuth.access_token}`;
+      res = await fetch(`${WORKER_PROXY}${path}`, Object.assign({}, options, { headers }));
+    }
+  }
+  return res;
+}
+
+async function refreshKickUserProfile(manual = false) {
+  if (!kickAuth?.access_token) return;
+  try {
+    const res = await kickAuthedFetch('/kick/me', { method: 'GET' });
+    if (!res.ok) {
+      if (manual) showToast('⚠️ تعذر تحديث بيانات حساب Kick');
+      return;
+    }
+    const payload = await res.json();
+    const u = Array.isArray(payload?.data) ? payload.data[0] : (payload?.data || payload);
+    if (!u) return;
+
+    const kickName = u.name || u.username || 'Kick User';
+    const kickPic = u.profile_picture || u.profile_pic || '';
+    const kickId = u.user_id || u.id || '';
+
+    kickAuth.user = {
+      user_id: kickId,
+      name: kickName,
+      profile_picture: kickPic,
+      email: u.email || ''
+    };
+    saveKickAuth();
+
+    // Sync local profile display with real Kick account
+    userProfile.name = kickName;
+    userProfile.kickUser = extractSlug(kickName) || kickName;
+    if (kickPic) {
+      userProfile.avatarUrl = kickPic;
+      userProfile.presetIcon = '';
+    }
+    localStorage.setItem(LS_KEYS.PROFILE, JSON.stringify(userProfile));
+
+    renderProfileUI();
+    renderKickAuthUI();
+    if (manual) showToast(`✅ تم تحديث حساب Kick (@${kickName})`);
+  } catch (err) {
+    if (manual) showToast('⚠️ خطأ في الاتصال بحساب Kick');
+  }
+}
+
+function logoutKick() {
+  kickAuth = null;
+  saveKickAuth();
+  renderKickAuthUI();
+  renderProfileUI();
+  showToast('🚪 تم تسجيل الخروج من حساب Kick');
+}
+
+function updateChatComposerTarget() {
+  const targetEl = document.getElementById('chatComposerTarget');
+  const slug = activeChatSlug || slots[activeSlotIndex]?.slug || '';
+  if (targetEl) {
+    targetEl.textContent = slug ? `→ #${slug}` : '';
+  }
+}
+
+function renderKickAuthUI() {
+  const isConnected = Boolean(kickAuth?.access_token);
+  const user = kickAuth?.user || {};
+
+  // Topbar dot
+  const dot = document.getElementById('headerKickDot');
+  if (dot) dot.style.display = isConnected ? 'inline-block' : 'none';
+
+  // Settings -> Account OAuth card
+  const card = document.getElementById('kickOAuthCard');
+  const avEl = document.getElementById('kickOAuthAvatar');
+  const titleEl = document.getElementById('kickOAuthTitle');
+  const badgeEl = document.getElementById('kickOAuthStatusBadge');
+  const descEl = document.getElementById('kickOAuthDesc');
+  const actionsEl = document.getElementById('kickOAuthActions');
+
+  if (card && titleEl && badgeEl && descEl && actionsEl) {
+    card.classList.toggle('connected', isConnected);
+    if (isConnected) {
+      const displayName = user.name || userProfile.kickUser || 'مستخدم Kick';
+      titleEl.textContent = displayName;
+      badgeEl.textContent = '✅ متصل رسمياً';
+      descEl.textContent = `معرّف الحساب: ${user.user_id || 'Active'} • الصلاحيات: قراءة الحساب + إرسال الشات`;
+      if (user.profile_picture) {
+        avEl.innerHTML = `<img src="${user.profile_picture}" alt="${displayName}">`;
+      } else {
+        avEl.textContent = (displayName[0] || 'K').toUpperCase();
+      }
+      actionsEl.innerHTML = `
+        <button type="button" class="btn ghost sm" onclick="refreshKickUserProfile(true)">🔄 تحديث الحساب</button>
+        <button type="button" class="btn ghost sm" style="color:var(--danger);border-color:rgba(255,77,90,.35);" onclick="logoutKick()">🚪 تسجيل الخروج</button>
+      `;
+    } else {
+      titleEl.textContent = 'ربط حساب Kick الرسمي';
+      badgeEl.textContent = 'غير متصل';
+      avEl.textContent = 'K';
+      descEl.textContent = 'سجّل الدخول بحسابك الرسمي على Kick لعرض صورتك واسمك الحقيقي وإرسال الرسائل مباشرة في الشات.';
+      actionsEl.innerHTML = `
+        <button type="button" class="kick-login-btn" onclick="loginWithKick()">🟢 تسجيل الدخول بحساب Kick</button>
+      `;
+    }
+  }
+
+  // Live Room Chat Composer
+  const loggedOutView = document.getElementById('kickChatLoggedOutView');
+  const loggedInView = document.getElementById('kickChatLoggedInView');
+  if (loggedOutView && loggedInView) {
+    loggedOutView.style.display = isConnected ? 'none' : 'flex';
+    loggedInView.style.display = isConnected ? 'flex' : 'none';
+    if (isConnected) {
+      const uName = user.name || userProfile.kickUser || 'kick';
+      document.getElementById('chatComposerUser').textContent = `@${uName}`;
+      if (user.profile_picture) {
+        document.getElementById('chatComposerAvatar').src = user.profile_picture;
+      }
+      updateChatComposerTarget();
+    }
+  }
+}
+
+function insertChatEmoji(emoji) {
+  const inp = document.getElementById('kickChatInput');
+  if (!inp) return;
+  inp.value = (inp.value ? inp.value + ' ' : '') + emoji + ' ';
+  inp.focus();
+}
+
+async function resolveBroadcasterUserId(slug) {
+  const cached = channelMetaCache[slug];
+  if (cached?.broadcaster_user_id) return Number(cached.broadcaster_user_id);
+  if (cached?.user_id) return Number(cached.user_id);
+  if (cached?.user?.id) return Number(cached.user.id);
+
+  // 1) Try official Public API v1 via Worker
+  try {
+    const headers = { Accept: 'application/json' };
+    if (kickAuth?.access_token) {
+      headers.Authorization = `Bearer ${kickAuth.access_token}`;
+    }
+    const res = await fetch(`${WORKER_PROXY}/kick/channel?slug=${encodeURIComponent(slug)}`, { headers });
+    if (res.ok) {
+      const json = await res.json();
+      const ch = Array.isArray(json?.data) ? json.data[0] : (json?.data || json);
+      const bId = ch?.broadcaster_user_id || ch?.user_id;
+      if (bId) {
+        channelMetaCache[slug] = Object.assign({}, channelMetaCache[slug] || {}, { broadcaster_user_id: Number(bId) });
+        return Number(bId);
+      }
+    }
+  } catch (_) {}
+
+  // 2) Fallback to v2 channel metadata
+  try {
+    const v2 = await fetchKickChannel(slug);
+    const bId = v2?.user_id || v2?.user?.id;
+    if (bId) return Number(bId);
+  } catch (_) {}
+
+  return null;
+}
+
+async function sendKickChatMessage() {
+  if (!kickAuth?.access_token) {
+    showToast('⚠️ سجّل الدخول بحساب Kick أولاً');
+    return;
+  }
+  const input = document.getElementById('kickChatInput');
+  const sendBtn = document.getElementById('kickChatSendBtn');
+  const content = (input?.value || '').trim();
+  if (!content) return;
+
+  const slug = activeChatSlug || slots[activeSlotIndex]?.slug || '';
+  if (!slug) {
+    showToast('⚠️ افتح بث قناة أولاً لإرسال رسالة في شاتها');
+    return;
+  }
+
+  sendBtn.disabled = true;
+  try {
+    const broadcasterId = await resolveBroadcasterUserId(slug);
+    if (!broadcasterId) {
+      showToast(`⚠️ تعذر العثور على معرّف قناة @${slug}`);
+      return;
+    }
+
+    const res = await kickAuthedFetch('/kick/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content,
+        type: 'user',
+        broadcaster_user_id: broadcasterId
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = data?.message || data?.error || `HTTP ${res.status}`;
+      showToast(`⚠️ تعذر الإرسال: ${errMsg}`);
+      return;
+    }
+
+    input.value = '';
+    input.focus();
+    showToast(`✅ أُرسلت رسالتك إلى @${slug}`);
+  } catch (err) {
+    showToast('⚠️ خطأ أثناء إرسال الرسالة: ' + (err?.message || ''));
+  } finally {
+    sendBtn.disabled = false;
+  }
+}
+
+async function handleKickOAuthCallback() {
+  const params = new URLSearchParams(window.location.search);
+  const oauthError = params.get('error');
+  const oauthCode = params.get('code');
+  const returnedState = params.get('state');
+
+  if (!oauthError && !oauthCode) return false;
+
+  // Clean URL query params immediately
+  try {
+    window.history.replaceState({ room: currentRoom }, '', window.location.pathname + (window.location.hash || '#home'));
+  } catch (_) {}
+
+  if (oauthError) {
+    const desc = params.get('error_description') || oauthError;
+    showToast(`⚠️ تم إلغاء تسجيل الدخول من Kick: ${desc}`);
+    return false;
+  }
+
+  let pkceRaw = null;
+  try { pkceRaw = sessionStorage.getItem(KICK_PKCE_KEY); } catch (_) {}
+  if (!pkceRaw) {
+    try { pkceRaw = localStorage.getItem(KICK_PKCE_KEY); } catch (_) {}
+  }
+  try { sessionStorage.removeItem(KICK_PKCE_KEY); } catch (_) {}
+  try { localStorage.removeItem(KICK_PKCE_KEY); } catch (_) {}
+
+  if (!pkceRaw) {
+    showToast('⚠️ انتهت جلسة تسجيل الدخول، حاول مرة أخرى');
+    return false;
+  }
+
+  const pkce = JSON.parse(pkceRaw);
+  if (pkce.state && returnedState && pkce.state !== returnedState) {
+    showToast('⚠️ فشل التحقق الأمني (State mismatch)');
+    return false;
+  }
+
+  try {
+    setBusy(true, '🟢 جاري إكمال ربط حساب Kick...');
+    const tokenRes = await fetch(`${WORKER_PROXY}/kick/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: oauthCode,
+        code_verifier: pkce.code_verifier,
+        redirect_uri: KICK_REDIRECT_URI
+      })
+    });
+
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData?.access_token) {
+      setBusy(false);
+      showToast('⚠️ فشل الحصول على رمز الدخول من Kick: ' + (tokenData?.error_description || tokenData?.error || tokenRes.status));
+      return false;
+    }
+
+    kickAuth = {
+      access_token: tokenData.access_token,
+      refresh_token: tokenData.refresh_token || '',
+      expires_at: Date.now() + ((Number(tokenData.expires_in) || 3600) * 1000),
+      scope: tokenData.scope || 'user:read chat:write',
+      user: {}
+    };
+    saveKickAuth();
+
+    await refreshKickUserProfile(false);
+    setBusy(false);
+    showToast(`🎉 أهلاً بك! تم ربط حساب Kick بنجاح`);
+
+    if (pkce.return_channel) {
+      playChannelInActiveSlot(pkce.return_channel);
+      return true;
+    } else if (pkce.return_room && pkce.return_room !== 'home') {
+      switchRoom(pkce.return_room);
+    }
+    return true;
+  } catch (err) {
+    setBusy(false);
+    showToast('⚠️ خطأ أثناء إكمال تسجيل الدخول: ' + (err?.message || ''));
+    return false;
+  }
+}
+
+// ============================================================================
 // 11. INITIAL BOOT
 // ============================================================================
 try { history.replaceState({ room: 'home' }, '', '#home'); } catch (_) {}
@@ -4400,10 +5016,13 @@ renderHotkeysUI();
 refreshAllStatuses(false);
 setInterval(() => refreshAllStatuses(false), 60000);
 
+renderKickAuthUI();
 const initParam = new URLSearchParams(location.search).get('channel');
-if (initParam) {
-  playChannelInActiveSlot(initParam);
-}
+handleKickOAuthCallback().then(handledChannel => {
+  if (!handledChannel && initParam) {
+    playChannelInActiveSlot(initParam);
+  }
+});
 </script>
 </body>
 </html>
