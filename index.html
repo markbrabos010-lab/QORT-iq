@@ -906,25 +906,21 @@ html, body {
   color: #f3f6f8;
 }
 
-/* Bottom Interactive Player HUD Overlay */
+/* Bottom Interactive Player HUD Overlay (Kick-Style) */
 .slot-hud-bottom {
   position: absolute;
-  bottom: 8px;
-  inset-inline-start: 8px;
-  inset-inline-end: 8px;
+  bottom: 0;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 6px;
-  background: rgba(11, 14, 15, 0.88);
-  border: 1px solid var(--border-strong);
-  backdrop-filter: blur(10px);
-  padding: 5px 9px;
-  border-radius: 10px;
+  background: linear-gradient(to top, rgba(6, 8, 10, 0.95) 0%, rgba(11, 14, 15, 0.84) 72%, rgba(11, 14, 15, 0) 100%);
+  padding: 18px 12px 0 12px;
   z-index: 24;
   opacity: 0;
-  transform: translateY(4px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transform: translateY(6px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
   pointer-events: none;
 }
 .slot-box.hud-visible .slot-hud-bottom {
@@ -932,10 +928,253 @@ html, body {
   transform: translateY(0);
   pointer-events: auto;
 }
+.slot-hud-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
 .slot-hud-bottom-group {
   display: flex;
   align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Touch Volume Slider Popover */
+.slot-vol-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.slot-vol-popover {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  background: rgba(14, 18, 22, 0.96);
+  border: 1px solid var(--border-strong);
+  padding: 4px 8px;
+  border-radius: 8px;
+  height: 30px;
+}
+.slot-vol-wrap.open .slot-vol-popover {
+  display: inline-flex;
+}
+.slot-vol-slider {
+  width: 78px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  direction: ltr;
+}
+.slot-vol-pct {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+  min-width: 30px;
+  text-align: center;
+  direction: ltr;
+}
+
+/* Live Uptime & Viewers Counter (Kick Style) */
+.slot-live-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 800;
+  direction: ltr;
+  white-space: nowrap;
+}
+.slot-uptime {
+  color: #f3f6f8;
+  font-variant-numeric: tabular-nums;
+}
+.slot-live-dot-badge {
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
+  color: var(--accent);
+  font-weight: 900;
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+.slot-live-dot-badge .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+.slot-live-dot-badge.behind-live {
+  background: rgba(255, 77, 90, 0.2);
+  border: 1px solid rgba(255, 77, 90, 0.55);
+  color: #ff6b76;
+}
+.slot-live-dot-badge.behind-live .dot {
+  background: var(--danger);
+  box-shadow: 0 0 8px var(--danger);
+}
+
+/* Catch-Up Speed Button (1x / 1.25x / 1.5x) */
+.slot-speed-btn {
+  background: rgba(83, 252, 24, 0.16);
+  border: 1px solid rgba(83, 252, 24, 0.45);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 900;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  direction: ltr;
+}
+
+/* Kick-Style Green DVR Timeline Bar */
+.kick-dvr-timeline-wrap {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  display: flex;
+  align-items: flex-end;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  direction: ltr;
+}
+.kick-dvr-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  transition: height 0.14s ease;
+}
+.kick-dvr-timeline-wrap:hover .kick-dvr-track,
+.kick-dvr-timeline-wrap.dragging .kick-dvr-track {
+  height: 9px;
+}
+.kick-dvr-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+.kick-dvr-thumb {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #060906;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.75);
+  transition: transform 0.12s ease;
+}
+.kick-dvr-timeline-wrap.dragging .kick-dvr-thumb {
+  transform: translate(-50%, -50%) scale(1.28);
+}
+.kick-dvr-tooltip {
+  position: absolute;
+  bottom: 20px;
+  left: 100%;
+  transform: translateX(-50%);
+  background: rgba(11, 14, 15, 0.95);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+  direction: ltr;
+}
+.kick-dvr-timeline-wrap.dragging .kick-dvr-tooltip,
+.kick-dvr-timeline-wrap:hover .kick-dvr-tooltip {
+  opacity: 1;
+}
+
+/* Transparent Overlay Chat in Video / Fullscreen */
+.slot-overlay-chat {
+  position: absolute;
+  top: 46px;
+  inset-inline-end: 10px;
+  bottom: 66px;
+  width: min(310px, 44vw);
+  background: rgba(11, 14, 15, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 23;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.slot-overlay-chat.open {
+  display: flex;
+}
+.slot-overlay-chat.ultra-trans {
+  background: rgba(11, 14, 15, 0.42);
+  backdrop-filter: blur(3px);
+}
+.slot-overlay-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+  background: rgba(0, 0, 0, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.slot-overlay-chat iframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  opacity: 0.92;
+}
+
+/* Double-Tap Left/Right Seek Feedback Badge */
+.slot-dbltap-badge {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%) scale(0.9);
+  background: rgba(11, 14, 15, 0.85);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 900;
+  padding: 10px 16px;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 26;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  direction: ltr;
+}
+.slot-dbltap-badge.left { left: 14%; }
+.slot-dbltap-badge.right { right: 14%; }
+.slot-dbltap-badge.show {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
 }
 
 .slot-empty {
@@ -1956,7 +2195,7 @@ html, body {
             <span class="dvr-badge" id="dvrStatusBadge">⏪ DVR جاهز</span>
             <span class="dvr-offset" id="dvrOffsetLabel">مباشر (0s)</span>
           </div>
-          <input type="range" class="dvr-slider" id="dvrRange" min="-60" max="0" step="1" value="0" oninput="scrubHlsDvr(this.value)">
+          <input type="range" class="dvr-slider" id="dvrRange" min="-300" max="0" step="1" value="0" oninput="scrubHlsDvr(this.value)">
           <div class="dvr-actions">
             <button class="btn ghost xs" onclick="nudgeDvr(-15)">⏪ -15s</button>
             <button class="btn ghost xs" id="dvrGoLiveBtn" onclick="jumpDvrToLive()" data-i18n="btn_go_live">🔴 العودة للمباشر</button>
@@ -2506,9 +2745,11 @@ const slots = Array.from({ length: 4 }, (_, i) => ({
   mode: 'hls',
   title: '',
   viewers: 0,
+  startedAt: 0,
   isLive: false,
   avatar: '',
-  hudTimer: null
+  hudTimer: null,
+  isDraggingDvr: false
 }));
 
 let prefs = Object.assign({
@@ -2935,6 +3176,20 @@ async function refreshAllStatuses(manual = false) {
   const allSlugs = Array.from(new Set([...favorites, ...FEATURED_STREAMERS.map(f => f.slug)]));
   await Promise.allSettled(allSlugs.map(slug => fetchKickChannel(slug)));
 
+  slots.forEach((slot, idx) => {
+    if (slot.slug && channelMetaCache[slot.slug]?.livestream) {
+      const lv = channelMetaCache[slot.slug].livestream;
+      slot.isLive = Boolean(lv.is_live);
+      slot.viewers = lv.viewer_count || slot.viewers;
+      const rawStart = lv.created_at || lv.start_time;
+      if (rawStart) {
+        const parsed = Date.parse(rawStart.includes('T') ? rawStart : rawStart.replace(' ', 'T') + 'Z');
+        if (!Number.isNaN(parsed)) slot.startedAt = parsed;
+      }
+      updateSlotLiveStatsUI(idx);
+    }
+  });
+
   renderHomeLiveCards();
   renderDiscoveryCards();
   renderFeaturedCreators();
@@ -3064,6 +3319,230 @@ function revealSlotHud(idx) {
   }, 5000);
 }
 
+function formatUptimeHMS(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function formatOffsetLabel(offsetSec) {
+  const abs = Math.max(0, Math.round(Math.abs(offsetSec || 0)));
+  if (abs <= 2) return 'مباشر';
+  const m = Math.floor(abs / 60);
+  const s = abs % 60;
+  return `-${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function triggerDoubleTapFeedback(idx, side, label) {
+  const badge = document.getElementById(`slotDblBadge_${idx}`);
+  if (!badge) return;
+  badge.className = `slot-dbltap-badge ${side} show`;
+  badge.textContent = label;
+  clearTimeout(badge._t);
+  badge._t = setTimeout(() => badge.classList.remove('show'), 650);
+}
+
+function toggleSlotOverlayChat(idx) {
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  const btn = document.getElementById(`slotOverlayChatBtn_${idx}`);
+  const ifr = document.getElementById(`slotOverlayChatFrame_${idx}`);
+  if (!panel) return;
+  const isOpen = panel.classList.toggle('open');
+  if (btn) btn.classList.toggle('fs-active', isOpen);
+  if (isOpen && slots[idx].slug) {
+    const targetSrc = `https://kick.com/popout/${encodeURIComponent(slots[idx].slug)}/chat`;
+    if (ifr && ifr.getAttribute('data-loaded-slug') !== slots[idx].slug) {
+      ifr.src = targetSrc;
+      ifr.setAttribute('data-loaded-slug', slots[idx].slug);
+    }
+  }
+  revealSlotHud(idx);
+}
+
+function toggleOverlayChatOpacity(idx) {
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (panel) panel.classList.toggle('ultra-trans');
+}
+
+function toggleSlotVolumePopover(idx) {
+  const wrap = document.getElementById(`slotVolWrap_${idx}`);
+  if (wrap) wrap.classList.toggle('open');
+  revealSlotHud(idx);
+}
+
+function setSlotVolume(idx, val) {
+  const vid = document.getElementById(`slotVideo_${idx}`);
+  const pctEl = document.getElementById(`slotVolPct_${idx}`);
+  const muteBtn = document.getElementById(`slotMuteBtn_${idx}`);
+  const topMuteBtn = document.getElementById(`slotTopMuteBtn_${idx}`);
+  const num = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+  if (vid) {
+    vid.volume = num / 100;
+    vid.muted = num === 0;
+  }
+  if (pctEl) pctEl.textContent = `${num}%`;
+  const icon = num === 0 ? '🔇' : num < 50 ? '🔉' : '🔊';
+  if (muteBtn) muteBtn.textContent = icon;
+  if (topMuteBtn) topMuteBtn.textContent = icon;
+  revealSlotHud(idx);
+}
+
+function cycleSlotCatchupSpeed(idx) {
+  const vid = document.getElementById(`slotVideo_${idx}`);
+  const btn = document.getElementById(`slotSpeedBtn_${idx}`);
+  if (!vid) return;
+  const rates = [1, 1.25, 1.5];
+  const curIdx = rates.indexOf(vid.playbackRate);
+  const nextRate = rates[(curIdx + 1) % rates.length];
+  vid.playbackRate = nextRate;
+  if (btn) btn.textContent = `${nextRate}x`;
+  revealSlotHud(idx);
+  showToast(`⚡ سرعة التشغيل للشاشة ${idx + 1}: ${nextRate}x`);
+}
+
+function updateSlotLiveStatsUI(idx) {
+  const slot = slots[idx];
+  const vid = document.getElementById(`slotVideo_${idx}`);
+  const uptimeEl = document.getElementById(`slotUptime_${idx}`);
+  const badgeEl = document.getElementById(`slotLiveStatsBadge_${idx}`);
+  const textEl = document.getElementById(`slotLiveStatsText_${idx}`);
+  const speedBtn = document.getElementById(`slotSpeedBtn_${idx}`);
+  const fillEl = document.getElementById(`kickDvrFill_${idx}`);
+  const thumbEl = document.getElementById(`kickDvrThumb_${idx}`);
+
+  if (!slot || !slot.slug) return;
+
+  // Update uptime (HH:MM:SS)
+  if (uptimeEl) {
+    if (slot.startedAt > 0) {
+      const elapsed = Math.floor((Date.now() - slot.startedAt) / 1000);
+      uptimeEl.textContent = formatUptimeHMS(elapsed);
+      uptimeEl.style.display = 'inline';
+    } else {
+      uptimeEl.style.display = 'none';
+    }
+  }
+
+  // Calculate DVR offset from live edge
+  let offsetSec = 0;
+  let pct = 100;
+  if (vid && vid.seekable && vid.seekable.length) {
+    const start = vid.seekable.start(0);
+    const end = vid.seekable.end(vid.seekable.length - 1);
+    const span = Math.max(1, end - start);
+    offsetSec = Math.min(0, vid.currentTime - end);
+    pct = Math.max(0, Math.min(100, ((vid.currentTime - start) / span) * 100));
+  }
+
+  // Update green timeline bar when not actively dragging
+  if (!slot.isDraggingDvr && fillEl && thumbEl) {
+    fillEl.style.width = `${pct}%`;
+    thumbEl.style.left = `${pct}%`;
+  }
+
+  const isBehindLive = offsetSec < -4;
+
+  // Auto-reset 1.25x / 1.5x back to 1x once caught up to live edge!
+  if (vid && vid.playbackRate > 1 && !isBehindLive) {
+    vid.playbackRate = 1;
+    if (speedBtn) speedBtn.textContent = '1x';
+    showToast(`✅ الشاشة ${idx + 1} لحقت بالبث المباشر (1x)`);
+  }
+
+  if (speedBtn) {
+    speedBtn.style.display = (isBehindLive || (vid && vid.playbackRate > 1)) ? 'inline-flex' : 'none';
+    if (vid) speedBtn.textContent = `${vid.playbackRate}x`;
+  }
+
+  if (badgeEl && textEl) {
+    if (isBehindLive) {
+      badgeEl.classList.add('behind-live');
+      textEl.textContent = `العودة للمباشر (${formatOffsetLabel(offsetSec)})`;
+    } else {
+      badgeEl.classList.remove('behind-live');
+      textEl.textContent = slot.viewers > 0 ? `${formatNum(slot.viewers)} 👁️` : 'مباشر';
+    }
+  }
+}
+
+function initKickDvrScrubber(box, idx) {
+  const wrap = box.querySelector(`#kickDvrWrap_${idx}`);
+  const fill = box.querySelector(`#kickDvrFill_${idx}`);
+  const thumb = box.querySelector(`#kickDvrThumb_${idx}`);
+  const tip = box.querySelector(`#kickDvrTip_${idx}`);
+  const vid = box.querySelector(`#slotVideo_${idx}`);
+  if (!wrap || !vid) return;
+
+  const computePctFromEvent = e => {
+    const rect = wrap.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    return rect.width > 0 ? (x / rect.width) : 1;
+  };
+
+  const applyScrubRatio = (ratio, commitSeek = false) => {
+    const pct = Math.max(0, Math.min(100, ratio * 100));
+    fill.style.width = `${pct}%`;
+    thumb.style.left = `${pct}%`;
+    tip.style.left = `${pct}%`;
+
+    if (vid.seekable && vid.seekable.length) {
+      const start = vid.seekable.start(0);
+      const end = vid.seekable.end(vid.seekable.length - 1);
+      const targetTime = start + ratio * (end - start);
+      const offsetSec = targetTime - end;
+      tip.textContent = formatOffsetLabel(offsetSec);
+      if (commitSeek) {
+        vid.currentTime = Math.max(start, Math.min(end, targetTime));
+        if (idx === activeSlotIndex) {
+          const extSlider = document.getElementById('dvrRange');
+          if (extSlider) extSlider.value = Math.max(-300, Math.round(offsetSec));
+          const extLabel = document.getElementById('dvrOffsetLabel');
+          if (extLabel) extLabel.textContent = offsetSec >= -2 ? 'مباشر (0s)' : `${Math.round(offsetSec)}s`;
+        }
+      }
+    } else {
+      tip.textContent = 'مباشر';
+    }
+  };
+
+  wrap.addEventListener('pointermove', e => {
+    const ratio = computePctFromEvent(e);
+    if (slots[idx].isDraggingDvr) {
+      revealSlotHud(idx);
+      applyScrubRatio(ratio, true);
+    } else if (vid.seekable && vid.seekable.length) {
+      const start = vid.seekable.start(0);
+      const end = vid.seekable.end(vid.seekable.length - 1);
+      const offsetSec = (start + ratio * (end - start)) - end;
+      tip.style.left = `${ratio * 100}%`;
+      tip.textContent = formatOffsetLabel(offsetSec);
+    }
+  });
+
+  wrap.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    slots[idx].isDraggingDvr = true;
+    wrap.classList.add('dragging');
+    try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+    revealSlotHud(idx);
+    applyScrubRatio(computePctFromEvent(e), true);
+  });
+
+  const endDrag = e => {
+    if (!slots[idx].isDraggingDvr) return;
+    slots[idx].isDraggingDvr = false;
+    wrap.classList.remove('dragging');
+    try { wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+    revealSlotHud(idx);
+    updateSlotLiveStatsUI(idx);
+  };
+
+  wrap.addEventListener('pointerup', endDrag);
+  wrap.addEventListener('pointercancel', endDrag);
+}
+
 function buildVideoGridDOM() {
   const grid = document.getElementById('videoGrid');
   grid.innerHTML = '';
@@ -3073,24 +3552,42 @@ function buildVideoGridDOM() {
     box.className = `slot-box ${idx === activeSlotIndex ? 'active-slot' : ''}`;
     box.id = `slotBox_${idx}`;
 
+    let lastTapTs = 0;
+    let lastTapX = 0;
+
     box.addEventListener('click', e => {
-      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) {
+      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom') || e.target.closest('.slot-overlay-chat')) {
         revealSlotHud(idx);
         return;
       }
       setActiveSlot(idx);
       revealSlotHud(idx);
+
+      const now = Date.now();
+      const dt = now - lastTapTs;
+      if (dt > 40 && dt < 310 && Math.abs(e.clientX - lastTapX) < 60) {
+        lastTapTs = 0;
+        const rect = box.getBoundingClientRect();
+        const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+        if (relX < 0.35) {
+          nudgeSlotVideo(idx, -10);
+          triggerDoubleTapFeedback(idx, 'left', '⏪ -10s');
+        } else if (relX > 0.65) {
+          nudgeSlotVideo(idx, 10);
+          triggerDoubleTapFeedback(idx, 'right', '⏩ +10s');
+        } else {
+          toggleSlotFullscreen(idx);
+        }
+      } else {
+        lastTapTs = now;
+        lastTapX = e.clientX;
+      }
     });
 
     box.addEventListener('pointerdown', e => {
       if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) {
         revealSlotHud(idx);
       }
-    });
-
-    box.addEventListener('dblclick', e => {
-      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) return;
-      toggleSlotFullscreen(idx);
     });
 
     box.innerHTML = `
@@ -3109,7 +3606,7 @@ function buildVideoGridDOM() {
             title="تغيير دقة البث">
             <option value="auto">Auto</option>
           </select>
-          <button class="slot-mini-btn" onclick="event.stopPropagation(); toggleSlotMute(${idx})" id="slotMuteBtn_${idx}" title="كتم/تشغيل الصوت">🔊</button>
+          <button class="slot-mini-btn" onclick="event.stopPropagation(); toggleSlotMute(${idx})" id="slotTopMuteBtn_${idx}" title="كتم/تشغيل الصوت">🔊</button>
           <button class="slot-mini-btn" onclick="event.stopPropagation(); toggleSlotFullscreen(${idx})" id="slotFsBtn_${idx}" title="تكبير / ملء الشاشة">⛶</button>
           <button class="slot-mini-btn" onclick="event.stopPropagation(); reloadSlot(${idx})" title="تحديث البث">🔄</button>
           <button class="slot-mini-btn" onclick="event.stopPropagation(); clearSlot(${idx})" title="إغلاق الشاشة">✕</button>
@@ -3119,15 +3616,58 @@ function buildVideoGridDOM() {
       <video id="slotVideo_${idx}" playsinline autoplay></video>
       <iframe id="slotIframe_${idx}" allow="autoplay; fullscreen; encrypted-media" allowfullscreen style="display:none;"></iframe>
 
-      <div class="slot-hud-bottom" onclick="event.stopPropagation()">
-        <div class="slot-hud-bottom-group">
-          <button class="slot-mini-btn" onclick="toggleSlotPlayPause(${idx})" id="slotPlayBtn_${idx}" title="تشغيل/إيقاف">⏸️</button>
-          <button class="slot-mini-btn" onclick="nudgeSlotVideo(${idx}, -15)" title="ترجيع 15 ثانية">⏪ 15s</button>
-          <button class="slot-mini-btn" onclick="jumpSlotToLive(${idx})" style="color:var(--danger)" title="العودة للبث المباشر">🔴 مباشر</button>
+      <div class="slot-dbltap-badge" id="slotDblBadge_${idx}">⏪ -10s</div>
+
+      <!-- Transparent Fullscreen Overlay Chat -->
+      <div class="slot-overlay-chat" id="slotOverlayChat_${idx}" onclick="event.stopPropagation()">
+        <div class="slot-overlay-chat-head">
+          <span id="slotOverlayChatTitle_${idx}">💬 شات مباشر</span>
+          <div style="display:flex;gap:4px;">
+            <button class="slot-mini-btn" style="height:22px;font-size:10.5px;padding:0 6px;" onclick="toggleOverlayChatOpacity(${idx})" title="تغيير درجة الشفافية">👁️ شفافية</button>
+            <button class="slot-mini-btn" style="height:22px;min-width:22px;padding:0 5px;" onclick="toggleSlotOverlayChat(${idx})" title="إغلاق الشات">✕</button>
+          </div>
         </div>
-        <div class="slot-hud-bottom-group">
-          <button class="slot-mini-btn" onclick="toggleTheater()" title="وضع المسرح">🖥️ مسرح</button>
-          <button class="slot-mini-btn" onclick="toggleSlotFullscreen(${idx})" id="slotFsBottomBtn_${idx}" title="ملء الشاشة">⛶ تكبير</button>
+        <iframe id="slotOverlayChatFrame_${idx}" src="about:blank"></iframe>
+      </div>
+
+      <!-- Kick-Style Interactive Bottom HUD + Green DVR Bar -->
+      <div class="slot-hud-bottom" onclick="event.stopPropagation()">
+        <div class="slot-hud-bottom-row">
+          <div class="slot-hud-bottom-group">
+            <button class="slot-mini-btn" onclick="toggleSlotPlayPause(${idx})" id="slotPlayBtn_${idx}" title="تشغيل/إيقاف">⏸️</button>
+            <button class="slot-mini-btn" onclick="toggleSlotOverlayChat(${idx})" id="slotOverlayChatBtn_${idx}" title="إظهار/إخفاء الشات الشفاف">💬</button>
+
+            <div class="slot-vol-wrap" id="slotVolWrap_${idx}">
+              <button class="slot-mini-btn" onclick="toggleSlotVolumePopover(${idx})" id="slotMuteBtn_${idx}" title="التحكم بمستوى الصوت">🔊</button>
+              <div class="slot-vol-popover">
+                <button class="slot-mini-btn" style="height:22px;min-width:24px;padding:0 4px;" onclick="toggleSlotMute(${idx})" title="كتم سريع">🔇</button>
+                <input type="range" class="slot-vol-slider" id="slotVolSlider_${idx}" min="0" max="100" value="100" oninput="setSlotVolume(${idx}, this.value)">
+                <span class="slot-vol-pct" id="slotVolPct_${idx}">100%</span>
+              </div>
+            </div>
+
+            <button class="slot-speed-btn" id="slotSpeedBtn_${idx}" onclick="cycleSlotCatchupSpeed(${idx})" style="display:none;" title="تسريع اللحاق بالمباشر">1x</button>
+          </div>
+
+          <div class="slot-hud-bottom-group">
+            <div class="slot-live-stats">
+              <span class="slot-uptime" id="slotUptime_${idx}" style="display:none;">00:00:00</span>
+              <span class="slot-live-dot-badge" id="slotLiveStatsBadge_${idx}" onclick="jumpSlotToLive(${idx})" title="العودة للبث المباشر">
+                <span class="dot"></span>
+                <span id="slotLiveStatsText_${idx}">مباشر</span>
+              </span>
+            </div>
+            <button class="slot-mini-btn" onclick="toggleTheater()" title="وضع المسرح">🖥️</button>
+            <button class="slot-mini-btn" onclick="toggleSlotFullscreen(${idx})" id="slotFsBottomBtn_${idx}" title="ملء الشاشة">⛶</button>
+          </div>
+        </div>
+
+        <div class="kick-dvr-timeline-wrap" id="kickDvrWrap_${idx}">
+          <div class="kick-dvr-tooltip" id="kickDvrTip_${idx}">مباشر</div>
+          <div class="kick-dvr-track">
+            <div class="kick-dvr-fill" id="kickDvrFill_${idx}"></div>
+            <div class="kick-dvr-thumb" id="kickDvrThumb_${idx}"></div>
+          </div>
         </div>
       </div>
 
@@ -3141,8 +3681,8 @@ function buildVideoGridDOM() {
       </div>
     `;
     grid.appendChild(box);
+    initKickDvrScrubber(box, idx);
 
-    // Attach video lifecycle listeners so loading spinner never blocks or gets stuck
     const vid = box.querySelector(`#slotVideo_${idx}`);
     const playBtn = box.querySelector(`#slotPlayBtn_${idx}`);
     const loadEl = box.querySelector(`#slotLoading_${idx}`);
@@ -3156,8 +3696,17 @@ function buildVideoGridDOM() {
     vid.addEventListener('pause', () => {
       if (playBtn) playBtn.textContent = '▶️';
     });
+    vid.addEventListener('timeupdate', () => {
+      updateSlotLiveStatsUI(idx);
+    });
   });
 }
+
+setInterval(() => {
+  slots.forEach((slot, idx) => {
+    if (slot.slug) updateSlotLiveStatsUI(idx);
+  });
+}, 1000);
 
 function setActiveSlot(idx) {
   if (activeSlotIndex === idx) return;
@@ -3268,6 +3817,12 @@ function clearSlot(idx) {
   document.getElementById(`slotName_${idx}`).textContent = 'فارغة';
   document.getElementById(`slotEmpty_${idx}`).style.display = 'flex';
   document.getElementById(`slotLoading_${idx}`).style.display = 'none';
+  slot.startedAt = 0;
+  slot.viewers = 0;
+  const ovChat = document.getElementById(`slotOverlayChat_${idx}`);
+  if (ovChat) ovChat.classList.remove('open');
+  const ovIfr = document.getElementById(`slotOverlayChatFrame_${idx}`);
+  if (ovIfr) { ovIfr.src = 'about:blank'; ovIfr.removeAttribute('data-loaded-slug'); }
   const ifr = document.getElementById(`slotIframe_${idx}`);
   ifr.style.display = 'none';
   ifr.src = 'about:blank';
@@ -3341,6 +3896,21 @@ async function loadChannelIntoSlot(idx, rawSlug) {
     slot.title = live?.session_title || `بث ${slug}`;
     slot.viewers = live?.viewer_count || 0;
     slot.avatar = data.user?.profile_pic || '';
+    slot.startedAt = 0;
+    const rawStart = live?.created_at || live?.start_time;
+    if (rawStart) {
+      const parsedStart = Date.parse(rawStart.includes('T') ? rawStart : rawStart.replace(' ', 'T') + 'Z');
+      if (!Number.isNaN(parsedStart)) slot.startedAt = parsedStart;
+    }
+    const ovTitle = document.getElementById(`slotOverlayChatTitle_${idx}`);
+    if (ovTitle) ovTitle.textContent = `💬 شات @${slug}`;
+    const ovPanel = document.getElementById(`slotOverlayChat_${idx}`);
+    const ovFrame = document.getElementById(`slotOverlayChatFrame_${idx}`);
+    if (ovPanel && ovPanel.classList.contains('open') && ovFrame) {
+      ovFrame.src = `https://kick.com/popout/${encodeURIComponent(slug)}/chat`;
+      ovFrame.setAttribute('data-loaded-slug', slug);
+    }
+    updateSlotLiveStatsUI(idx);
 
     const playbackUrl = data.playback_url || live?.playback_url;
     if (!slot.isLive || !playbackUrl) {
@@ -3355,9 +3925,9 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         loader: HybridCorsLoader,
         enableWorker: true,
         lowLatencyMode: true,
-        backBufferLength: 60,
-        maxBufferLength: 60,
-        maxMaxBufferLength: 180
+        backBufferLength: 300,
+        maxBufferLength: 300,
+        maxMaxBufferLength: 360
       });
       slot.hls = hls;
       slot.mode = 'hls';
@@ -3481,11 +4051,13 @@ function jumpSlotToLive(idx) {
   const vid = document.getElementById(`slotVideo_${idx}`);
   if (!vid || !vid.seekable || !vid.seekable.length) return;
   vid.currentTime = vid.seekable.end(vid.seekable.length - 1);
+  vid.playbackRate = 1;
   if (idx === activeSlotIndex) {
     const range = document.getElementById('dvrRange');
     if (range) range.value = 0;
     document.getElementById('dvrOffsetLabel').textContent = 'مباشر (0s)';
   }
+  updateSlotLiveStatsUI(idx);
   revealSlotHud(idx);
 }
 
@@ -3493,7 +4065,15 @@ function toggleSlotMute(idx) {
   const vid = document.getElementById(`slotVideo_${idx}`);
   if (!vid) return;
   vid.muted = !vid.muted;
-  document.getElementById(`slotMuteBtn_${idx}`).textContent = vid.muted ? '🔇' : '🔊';
+  const icon = vid.muted ? '🔇' : (vid.volume < 0.5 ? '🔉' : '🔊');
+  const botBtn = document.getElementById(`slotMuteBtn_${idx}`);
+  const topBtn = document.getElementById(`slotTopMuteBtn_${idx}`);
+  const slider = document.getElementById(`slotVolSlider_${idx}`);
+  const pctEl = document.getElementById(`slotVolPct_${idx}`);
+  if (botBtn) botBtn.textContent = icon;
+  if (topBtn) topBtn.textContent = icon;
+  if (slider) slider.value = vid.muted ? 0 : Math.round(vid.volume * 100);
+  if (pctEl) pctEl.textContent = vid.muted ? '0%' : `${Math.round(vid.volume * 100)}%`;
   revealSlotHud(idx);
 }
 
@@ -3707,7 +4287,7 @@ function scrubHlsDvr(val) {
 
 function nudgeDvr(delta) {
   const range = document.getElementById('dvrRange');
-  const next = Math.max(-60, Math.min(0, parseFloat(range.value) + delta));
+  const next = Math.max(-300, Math.min(0, parseFloat(range.value) + delta));
   range.value = next;
   scrubHlsDvr(next);
 }
