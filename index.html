@@ -1107,49 +1107,99 @@ html, body {
   opacity: 1;
 }
 
-/* Transparent Overlay Chat in Video / Fullscreen */
+/* Video MAX Quality Crispness Enhancement */
+.slot-box video.max-crisp {
+  filter: contrast(1.04) saturate(1.05);
+}
+
+/* 100% Transparent Floating Chat (No Background Box / No Borders) */
 .slot-overlay-chat {
   position: absolute;
   top: 46px;
-  inset-inline-end: 10px;
-  bottom: 66px;
-  width: min(310px, 44vw);
-  background: rgba(11, 14, 15, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 12px;
+  inset-inline-end: 12px;
+  bottom: 68px;
+  width: min(340px, 48vw);
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
   display: none;
   flex-direction: column;
-  overflow: hidden;
+  justify-content: flex-end;
   z-index: 23;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  font-size: 13.5px;
 }
 .slot-overlay-chat.open {
   display: flex;
 }
-.slot-overlay-chat.ultra-trans {
-  background: rgba(11, 14, 15, 0.42);
-  backdrop-filter: blur(3px);
+.slot-overlay-chat.chat-left {
+  inset-inline-end: auto;
+  inset-inline-start: 12px;
 }
 .slot-overlay-chat-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 5px 9px;
-  background: rgba(0, 0, 0, 0.45);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 11.5px;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 4px;
+  margin-bottom: 4px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+.slot-box.hud-visible .slot-overlay-chat-head {
+  opacity: 1;
+  pointer-events: auto;
+}
+.slot-overlay-mini-pill {
+  background: rgba(11, 14, 15, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f3f6f8;
+  font-family: inherit;
+  font-size: 10.5px;
   font-weight: 800;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.slot-overlay-mini-pill.active {
+  border-color: var(--accent);
   color: var(--accent);
 }
-.slot-overlay-chat iframe {
-  flex: 1;
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: transparent;
-  opacity: 0.92;
+.slot-floating-feed {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  overflow: hidden;
+  max-height: 100%;
+  padding: 2px 4px;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 16%, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 16%, black 100%);
+}
+.float-msg-line {
+  line-height: 1.38;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 6px rgba(0, 0, 0, 0.92),
+    1px 1px 0 rgba(0, 0, 0, 0.9);
+  word-break: break-word;
+  animation: floatMsgIn 0.2s ease;
+  transition: opacity 0.8s ease;
+}
+.float-msg-line.fading {
+  opacity: 0.15;
+}
+.float-msg-user {
+  font-weight: 900;
+  margin-inline-end: 5px;
+}
+@keyframes floatMsgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Double-Tap Left/Right Seek Feedback Badge */
@@ -2739,9 +2789,14 @@ let autoDjTimer = null;
 const slots = Array.from({ length: 4 }, (_, i) => ({
   index: i,
   slug: '',
+  channelId: null,
+  chatroomId: null,
+  chatWs: null,
+  chatFontSize: 13.5,
+  hideBots: true,
   hls: null,
   levels: [],
-  manualQuality: null,
+  manualQuality: 'max',
   mode: 'hls',
   title: '',
   viewers: 0,
@@ -3344,26 +3399,167 @@ function triggerDoubleTapFeedback(idx, side, label) {
   badge._t = setTimeout(() => badge.classList.remove('show'), 650);
 }
 
+const KICK_PUSHER_WS = 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0-rc2&flash=false';
+const KNOWN_BOTS = new Set(['botrix', 'kickbot', 'streamelements', 'nightbot', 'moobot', 'fossabot']);
+
+function disconnectSlotFloatingChat(idx) {
+  const slot = slots[idx];
+  if (slot && slot.chatWs) {
+    try { slot.chatWs.close(); } catch (_) {}
+    slot.chatWs = null;
+  }
+}
+
+function escapeHtmlSafe(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatKickEmotesText(rawContent) {
+  // Replace [emote:12345:emoteName] with clean emote image or short label
+  return escapeHtmlSafe(rawContent).replace(
+    /\[emote:(\d+):([^\]]+)\]/g,
+    '<img src="https://files.kick.com/emotes/$1/fullsize" alt="$2" style="height:1.25em;vertical-align:middle;margin:0 2px;" onerror="this.replaceWith(this.alt)">'
+  );
+}
+
+function appendFloatingChatMessage(idx, senderName, senderColor, content) {
+  const slot = slots[idx];
+  const feed = document.getElementById(`slotFloatingFeed_${idx}`);
+  if (!slot || !feed || !content) return;
+
+  const cleanUser = String(senderName || 'user').trim();
+  if (slot.hideBots && KNOWN_BOTS.has(cleanUser.toLowerCase())) return;
+
+  const line = document.createElement('div');
+  line.className = 'float-msg-line';
+  const color = senderColor || '#53fc18';
+  line.innerHTML = `<span class="float-msg-user" style="color:${escapeHtmlSafe(color)}">${escapeHtmlSafe(cleanUser)}:</span><span>${formatKickEmotesText(content)}</span>`;
+  feed.appendChild(line);
+
+  // Keep max 9 floating lines so video stays unobstructed
+  while (feed.children.length > 9) {
+    feed.removeChild(feed.firstChild);
+  }
+
+  // Smooth fade after 18s
+  setTimeout(() => {
+    if (line.parentNode) line.classList.add('fading');
+  }, 18000);
+  setTimeout(() => {
+    if (line.parentNode) line.remove();
+  }, 24000);
+}
+
+async function connectSlotFloatingChat(idx) {
+  const slot = slots[idx];
+  const feed = document.getElementById(`slotFloatingFeed_${idx}`);
+  if (!slot || !slot.slug || !feed) return;
+
+  disconnectSlotFloatingChat(idx);
+  feed.innerHTML = '';
+
+  let meta = channelMetaCache[slot.slug];
+  if (!meta) {
+    try { meta = await fetchKickChannel(slot.slug); } catch (_) {}
+  }
+  const channelId = meta?.id || slot.channelId;
+  const chatroomId = meta?.chatroom?.id || slot.chatroomId;
+  slot.channelId = channelId;
+  slot.chatroomId = chatroomId;
+
+  // 1) Instant backfill of last 8 messages via Worker
+  if (channelId) {
+    try {
+      const res = await fetch(`${WORKER_PROXY}/kick/messages?channel_id=${encodeURIComponent(channelId)}`);
+      if (res.ok) {
+        const json = await res.json();
+        const msgs = (json?.data?.messages || []).slice().reverse().slice(-8);
+        msgs.forEach(m => {
+          appendFloatingChatMessage(
+            idx,
+            m?.sender?.username,
+            m?.sender?.identity?.color,
+            m?.content
+          );
+        });
+      }
+    } catch (_) {}
+  }
+
+  // 2) Real-time Pusher WebSocket stream
+  if (!chatroomId) return;
+  try {
+    const ws = new WebSocket(KICK_PUSHER_WS);
+    slot.chatWs = ws;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({
+        event: 'pusher:subscribe',
+        data: { auth: '', channel: `chatrooms.${chatroomId}.v2` }
+      }));
+    };
+
+    ws.onmessage = ev => {
+      try {
+        const pkt = JSON.parse(ev.data);
+        if (pkt.event === 'pusher:ping') {
+          ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+          return;
+        }
+        if (pkt.event === 'App\\Events\\ChatMessageEvent') {
+          const payload = typeof pkt.data === 'string' ? JSON.parse(pkt.data) : pkt.data;
+          appendFloatingChatMessage(
+            idx,
+            payload?.sender?.username,
+            payload?.sender?.identity?.color,
+            payload?.content
+          );
+        }
+      } catch (_) {}
+    };
+  } catch (_) {}
+}
+
 function toggleSlotOverlayChat(idx) {
   const panel = document.getElementById(`slotOverlayChat_${idx}`);
   const btn = document.getElementById(`slotOverlayChatBtn_${idx}`);
-  const ifr = document.getElementById(`slotOverlayChatFrame_${idx}`);
   if (!panel) return;
   const isOpen = panel.classList.toggle('open');
   if (btn) btn.classList.toggle('fs-active', isOpen);
   if (isOpen && slots[idx].slug) {
-    const targetSrc = `https://kick.com/popout/${encodeURIComponent(slots[idx].slug)}/chat`;
-    if (ifr && ifr.getAttribute('data-loaded-slug') !== slots[idx].slug) {
-      ifr.src = targetSrc;
-      ifr.setAttribute('data-loaded-slug', slots[idx].slug);
-    }
+    connectSlotFloatingChat(idx);
+  } else {
+    disconnectSlotFloatingChat(idx);
   }
   revealSlotHud(idx);
 }
 
-function toggleOverlayChatOpacity(idx) {
+function adjustFloatingChatFont(idx, delta) {
+  const slot = slots[idx];
   const panel = document.getElementById(`slotOverlayChat_${idx}`);
-  if (panel) panel.classList.toggle('ultra-trans');
+  if (!slot || !panel) return;
+  slot.chatFontSize = Math.max(11, Math.min(20, (slot.chatFontSize || 13.5) + delta));
+  panel.style.fontSize = `${slot.chatFontSize}px`;
+  revealSlotHud(idx);
+}
+
+function toggleFloatingChatSide(idx) {
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (panel) panel.classList.toggle('chat-left');
+  revealSlotHud(idx);
+}
+
+function toggleFloatingChatBots(idx) {
+  const slot = slots[idx];
+  const btn = document.getElementById(`slotBotFilterBtn_${idx}`);
+  if (!slot) return;
+  slot.hideBots = !slot.hideBots;
+  if (btn) btn.classList.toggle('active', slot.hideBots);
+  revealSlotHud(idx);
 }
 
 function toggleSlotVolumePopover(idx) {
@@ -3442,7 +3638,7 @@ function updateSlotLiveStatsUI(idx) {
     thumbEl.style.left = `${pct}%`;
   }
 
-  const isBehindLive = offsetSec < -4;
+  const isBehindLive = offsetSec < -10;
 
   // Auto-reset 1.25x / 1.5x back to 1x once caught up to live edge!
   if (vid && vid.playbackRate > 1 && !isBehindLive) {
@@ -3604,6 +3800,7 @@ function buildVideoGridDOM() {
             ontouchstart="event.stopPropagation()"
             onchange="event.stopPropagation(); changeSlotQuality(${idx}, this.value)"
             title="تغيير دقة البث">
+            <option value="max">⚡ MAX</option>
             <option value="auto">Auto</option>
           </select>
           <button class="slot-mini-btn" onclick="event.stopPropagation(); toggleSlotMute(${idx})" id="slotTopMuteBtn_${idx}" title="كتم/تشغيل الصوت">🔊</button>
@@ -3618,16 +3815,16 @@ function buildVideoGridDOM() {
 
       <div class="slot-dbltap-badge" id="slotDblBadge_${idx}">⏪ -10s</div>
 
-      <!-- Transparent Fullscreen Overlay Chat -->
-      <div class="slot-overlay-chat" id="slotOverlayChat_${idx}" onclick="event.stopPropagation()">
-        <div class="slot-overlay-chat-head">
-          <span id="slotOverlayChatTitle_${idx}">💬 شات مباشر</span>
-          <div style="display:flex;gap:4px;">
-            <button class="slot-mini-btn" style="height:22px;font-size:10.5px;padding:0 6px;" onclick="toggleOverlayChatOpacity(${idx})" title="تغيير درجة الشفافية">👁️ شفافية</button>
-            <button class="slot-mini-btn" style="height:22px;min-width:22px;padding:0 5px;" onclick="toggleSlotOverlayChat(${idx})" title="إغلاق الشات">✕</button>
-          </div>
+      <!-- 100% Transparent Floating Chat (No Background / No Borders) -->
+      <div class="slot-overlay-chat" id="slotOverlayChat_${idx}">
+        <div class="slot-overlay-chat-head" onclick="event.stopPropagation()">
+          <button class="slot-overlay-mini-pill active" id="slotBotFilterBtn_${idx}" onclick="toggleFloatingChatBots(${idx})" title="فلترة البوتات">🤖 بلا بوت</button>
+          <button class="slot-overlay-mini-pill" onclick="toggleFloatingChatSide(${idx})" title="يمين / يسار">⇄</button>
+          <button class="slot-overlay-mini-pill" onclick="adjustFloatingChatFont(${idx}, -1.5)" title="تصغير الخط">A-</button>
+          <button class="slot-overlay-mini-pill" onclick="adjustFloatingChatFont(${idx}, 1.5)" title="تكبير الخط">A+</button>
+          <button class="slot-overlay-mini-pill" onclick="toggleSlotOverlayChat(${idx})" title="إخفاء الشات">✕</button>
         </div>
-        <iframe id="slotOverlayChatFrame_${idx}" src="about:blank"></iframe>
+        <div class="slot-floating-feed" id="slotFloatingFeed_${idx}"></div>
       </div>
 
       <!-- Kick-Style Interactive Bottom HUD + Green DVR Bar -->
@@ -3753,7 +3950,19 @@ function applySmartBandwidth() {
     if (!slot.hls || !slot.levels || !slot.levels.length) return;
     const sel = document.getElementById(`slotQuality_${idx}`);
 
-    // Respect manual quality override chosen by user!
+    // Respect MAX or manual quality override chosen by user!
+    const vid = document.getElementById(`slotVideo_${idx}`);
+    if (slot.manualQuality === 'max') {
+      const topIdx = slot.levels[0].idx;
+      slot.hls.currentLevel = topIdx;
+      slot.hls.nextLevel = topIdx;
+      slot.hls.loadLevel = topIdx;
+      if (sel) sel.value = 'max';
+      if (vid) vid.classList.add('max-crisp');
+      return;
+    }
+    if (vid) vid.classList.remove('max-crisp');
+
     if (slot.manualQuality !== null) {
       if (slot.manualQuality === 'auto') {
         slot.hls.currentLevel = -1;
@@ -3794,7 +4003,7 @@ function destroySlotHls(idx) {
     slot.hls = null;
   }
   slot.levels = [];
-  slot.manualQuality = null;
+  if (slot.manualQuality !== 'max') slot.manualQuality = null;
   const badge = document.getElementById(`slotResBadge_${idx}`);
   if (badge) badge.style.display = 'none';
   const vid = document.getElementById(`slotVideo_${idx}`);
@@ -3819,10 +4028,13 @@ function clearSlot(idx) {
   document.getElementById(`slotLoading_${idx}`).style.display = 'none';
   slot.startedAt = 0;
   slot.viewers = 0;
+  slot.channelId = null;
+  slot.chatroomId = null;
+  disconnectSlotFloatingChat(idx);
   const ovChat = document.getElementById(`slotOverlayChat_${idx}`);
   if (ovChat) ovChat.classList.remove('open');
-  const ovIfr = document.getElementById(`slotOverlayChatFrame_${idx}`);
-  if (ovIfr) { ovIfr.src = 'about:blank'; ovIfr.removeAttribute('data-loaded-slug'); }
+  const ovFeed = document.getElementById(`slotFloatingFeed_${idx}`);
+  if (ovFeed) ovFeed.innerHTML = '';
   const ifr = document.getElementById(`slotIframe_${idx}`);
   ifr.style.display = 'none';
   ifr.src = 'about:blank';
@@ -3902,13 +4114,11 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       const parsedStart = Date.parse(rawStart.includes('T') ? rawStart : rawStart.replace(' ', 'T') + 'Z');
       if (!Number.isNaN(parsedStart)) slot.startedAt = parsedStart;
     }
-    const ovTitle = document.getElementById(`slotOverlayChatTitle_${idx}`);
-    if (ovTitle) ovTitle.textContent = `💬 شات @${slug}`;
+    slot.channelId = data.id || null;
+    slot.chatroomId = data.chatroom?.id || null;
     const ovPanel = document.getElementById(`slotOverlayChat_${idx}`);
-    const ovFrame = document.getElementById(`slotOverlayChatFrame_${idx}`);
-    if (ovPanel && ovPanel.classList.contains('open') && ovFrame) {
-      ovFrame.src = `https://kick.com/popout/${encodeURIComponent(slug)}/chat`;
-      ovFrame.setAttribute('data-loaded-slug', slug);
+    if (ovPanel && ovPanel.classList.contains('open')) {
+      connectSlotFloatingChat(idx);
     }
     updateSlotLiveStatsUI(idx);
 
@@ -3943,7 +4153,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         slot.levels = sorted;
 
         const sel = document.getElementById(`slotQuality_${idx}`);
-        sel.innerHTML = '<option value="auto">Auto</option>';
+        sel.innerHTML = '<option value="max">⚡ MAX</option><option value="auto">Auto</option>';
         sorted.forEach((item, pos) => {
           const opt = document.createElement('option');
           opt.value = String(item.idx);
@@ -3954,7 +4164,8 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         if (sorted.length > 0) {
           hls.currentLevel = sorted[0].idx;
           hls.nextLevel = sorted[0].idx;
-          sel.value = String(sorted[0].idx);
+          hls.loadLevel = sorted[0].idx;
+          sel.value = slot.manualQuality === 'max' ? 'max' : String(sorted[0].idx);
         }
         applySmartBandwidth();
         vid.play().catch(() => {});
@@ -3967,7 +4178,11 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         const badge = document.getElementById(`slotResBadge_${idx}`);
         if (badge && lvlObj) {
           const label = formatLevelLabel(lvlObj, levelData.level, false);
-          badge.textContent = slot.manualQuality === 'auto' ? `Auto (${label})` : label;
+          badge.textContent = slot.manualQuality === 'max'
+            ? `⚡ MAX (${label})`
+            : slot.manualQuality === 'auto'
+              ? `Auto (${label})`
+              : label;
           badge.style.display = 'inline-block';
         }
       });
@@ -4002,6 +4217,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
 function changeSlotQuality(idx, val) {
   const slot = slots[idx];
   const sel = document.getElementById(`slotQuality_${idx}`);
+  const vid = document.getElementById(`slotVideo_${idx}`);
   slot.manualQuality = val;
   if (sel) sel.value = String(val);
 
@@ -4009,6 +4225,26 @@ function changeSlotQuality(idx, val) {
     showToast('⚠️ تغيير الجودة متاح في وضع البث المباشر (HLS)');
     return;
   }
+
+  if (val === 'max') {
+    if (vid) vid.classList.add('max-crisp');
+    if (slot.levels && slot.levels.length > 0) {
+      const topIdx = slot.levels[0].idx;
+      slot.hls.currentLevel = topIdx;
+      slot.hls.nextLevel = topIdx;
+      slot.hls.loadLevel = topIdx;
+      const topLabel = formatLevelLabel(slot.levels[0].lvl, topIdx, false);
+      const badge = document.getElementById(`slotResBadge_${idx}`);
+      if (badge) {
+        badge.textContent = `⚡ MAX (${topLabel})`;
+        badge.style.display = 'inline-block';
+      }
+      showToast(`⚡ الشاشة ${idx + 1}: تم قفل أعلى جودة متوفرة MAX (${topLabel})`);
+    }
+    return;
+  }
+
+  if (vid) vid.classList.remove('max-crisp');
 
   if (val === 'auto') {
     slot.hls.currentLevel = -1;
