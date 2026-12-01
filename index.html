@@ -809,8 +809,25 @@ html, body {
   gap: 6px;
   z-index: 25;
   pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 .slot-hud-top > * { pointer-events: auto; }
+
+/* Auto-hide top HUD after 5s while watching a stream */
+.slot-box.has-stream .slot-hud-top {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+.slot-box.has-stream .slot-hud-top > * {
+  pointer-events: none;
+}
+.slot-box.has-stream.hud-visible .slot-hud-top {
+  opacity: 1;
+  transform: translateY(0);
+}
+.slot-box.has-stream.hud-visible .slot-hud-top > * {
+  pointer-events: auto;
+}
 
 .slot-tag {
   background: rgba(11, 14, 15, 0.88);
@@ -910,10 +927,7 @@ html, body {
   transition: opacity 0.2s ease, transform 0.2s ease;
   pointer-events: none;
 }
-.slot-box.hud-visible .slot-hud-bottom,
-.slot-box:hover .slot-hud-bottom,
-.slot-box.pseudo-fullscreen .slot-hud-bottom,
-.slot-box:fullscreen .slot-hud-bottom {
+.slot-box.hud-visible .slot-hud-bottom {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
@@ -3047,7 +3061,7 @@ function revealSlotHud(idx) {
   if (slots[idx].hudTimer) clearTimeout(slots[idx].hudTimer);
   slots[idx].hudTimer = setTimeout(() => {
     box.classList.remove('hud-visible');
-  }, 4000);
+  }, 5000);
 }
 
 function buildVideoGridDOM() {
@@ -3060,9 +3074,18 @@ function buildVideoGridDOM() {
     box.id = `slotBox_${idx}`;
 
     box.addEventListener('click', e => {
-      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) return;
+      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) {
+        revealSlotHud(idx);
+        return;
+      }
       setActiveSlot(idx);
       revealSlotHud(idx);
+    });
+
+    box.addEventListener('pointerdown', e => {
+      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) {
+        revealSlotHud(idx);
+      }
     });
 
     box.addEventListener('dblclick', e => {
@@ -3239,6 +3262,9 @@ function clearSlot(idx) {
   const slot = slots[idx];
   slot.slug = '';
   slot.isLive = false;
+  if (slot.hudTimer) clearTimeout(slot.hudTimer);
+  const slotBoxEl = document.getElementById(`slotBox_${idx}`);
+  if (slotBoxEl) slotBoxEl.classList.remove('has-stream', 'hud-visible');
   document.getElementById(`slotName_${idx}`).textContent = 'فارغة';
   document.getElementById(`slotEmpty_${idx}`).style.display = 'flex';
   document.getElementById(`slotLoading_${idx}`).style.display = 'none';
@@ -3280,6 +3306,9 @@ async function loadChannelIntoSlot(idx, rawSlug) {
   const slot = slots[idx];
   slot.slug = slug;
   destroySlotHls(idx);
+  const slotBoxEl = document.getElementById(`slotBox_${idx}`);
+  if (slotBoxEl) slotBoxEl.classList.add('has-stream');
+  revealSlotHud(idx);
 
   document.getElementById(`slotName_${idx}`).textContent = `@${slug}`;
   document.getElementById(`slotEmpty_${idx}`).style.display = 'none';
@@ -3623,6 +3652,7 @@ function toggleTheater() {
   theaterMode = !theaterMode;
   document.getElementById('stage').classList.toggle('theater', theaterMode);
   document.getElementById('theaterBtn').classList.toggle('active', theaterMode);
+  revealSlotHud(activeSlotIndex);
 }
 
 (function initChatResizer() {
