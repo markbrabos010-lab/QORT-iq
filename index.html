@@ -1112,6 +1112,139 @@ html, body {
   filter: contrast(1.04) saturate(1.05);
 }
 
+/* 100% Transparent Real-Time Floating Chat + Official Kick Popout Mode */
+.slot-overlay-chat {
+  position: absolute;
+  top: 46px;
+  inset-inline-end: 12px;
+  bottom: 68px;
+  width: min(350px, 50vw);
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  display: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  z-index: 23;
+  pointer-events: none;
+  font-size: 13.5px;
+}
+.slot-overlay-chat.open {
+  display: flex;
+}
+.slot-overlay-chat.chat-left {
+  inset-inline-end: auto;
+  inset-inline-start: 12px;
+}
+.slot-overlay-chat.official-mode {
+  pointer-events: auto;
+  background: rgba(11, 14, 15, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 12px;
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+.slot-overlay-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+  z-index: 2;
+}
+.slot-box.hud-visible .slot-overlay-chat-head,
+.slot-overlay-chat.official-mode .slot-overlay-chat-head {
+  opacity: 1;
+  pointer-events: auto;
+}
+.slot-overlay-mini-pill {
+  background: rgba(11, 14, 15, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f3f6f8;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.slot-overlay-mini-pill.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.slot-ws-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
+}
+.slot-ws-dot.live {
+  background: #53fc18;
+  box-shadow: 0 0 6px #53fc18;
+}
+.slot-floating-feed {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  overflow: hidden;
+  max-height: 100%;
+  padding: 2px 4px;
+  will-change: contents;
+  contain: layout style;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 100%);
+}
+.slot-overlay-chat.official-mode .slot-floating-feed {
+  display: none;
+}
+.slot-overlay-official-frame {
+  display: none;
+  width: 100%;
+  flex: 1;
+  border: none;
+  background: transparent;
+}
+.slot-overlay-chat.official-mode .slot-overlay-official-frame {
+  display: block;
+}
+.float-msg-line {
+  line-height: 1.35;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.98),
+    0 0 6px rgba(0, 0, 0, 0.92),
+    1px 1px 0 rgba(0, 0, 0, 0.9);
+  word-break: break-word;
+}
+.float-msg-badge {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 0 4px;
+  border-radius: 4px;
+  margin-inline-end: 4px;
+  vertical-align: middle;
+  background: rgba(83, 252, 24, 0.22);
+  color: #53fc18;
+  border: 1px solid rgba(83, 252, 24, 0.45);
+}
+.float-msg-user {
+  font-weight: 900;
+  margin-inline-end: 5px;
+}
+
 /* Double-Tap Left/Right Seek Feedback Badge */
 .slot-dbltap-badge {
   position: absolute;
@@ -2665,8 +2798,10 @@ const LS_KEYS = {
   PROFILE: 'qort_pro_profile_v2',
   STATS: 'qort_pro_stats_v2',
   PREFS: 'qort_pro_prefs_v2',
-  KEYS: 'qort_pro_hotkeys_v2'
+  KEYS: 'qort_pro_hotkeys_v2',
+  SESSION: 'qort_pro_live_session_v1'
 };
+let isRestoringSession = false;
 
 const FEATURED_STREAMERS = [
   { slug: 'faisl', cat: 'irl' },
@@ -2700,6 +2835,18 @@ let autoDjTimer = null;
 const slots = Array.from({ length: 4 }, (_, i) => ({
   index: i,
   slug: '',
+  channelId: null,
+  chatroomId: null,
+  chatWs: null,
+  chatPingTimer: null,
+  chatReconnectTimer: null,
+  chatPollTimer: null,
+  chatSeenIds: null,
+  chatQueue: null,
+  chatRafPending: false,
+  chatOverlayMode: 'realtime',
+  chatFontSize: 13.5,
+  hideBots: false,
   hls: null,
   levels: [],
   manualQuality: 'max',
@@ -3028,6 +3175,158 @@ function updateBackButtonVisibility() {
   document.body.classList.toggle('in-live-room', currentRoom === 'live');
 }
 
+function buildSessionHash(roomOverride) {
+  const r = roomOverride || currentRoom || 'home';
+  if (r === 'live') {
+    const activeChannels = slots.map(s => s.slug || '');
+    if (activeChannels.some(Boolean)) {
+      const params = new URLSearchParams();
+      params.set('ch', activeChannels.join(','));
+      params.set('layout', String(currentLayout));
+      params.set('slot', String(activeSlotIndex));
+      const chatTarget = activeChatSlug || slots[activeSlotIndex]?.slug || '';
+      if (chatTarget) params.set('chat', chatTarget);
+      return `#live?${params.toString()}`;
+    }
+  }
+  return `#${r}`;
+}
+
+function saveLiveSessionState() {
+  if (isRestoringSession) return;
+  const channels = slots.map(s => s.slug || '');
+  const payload = {
+    room: currentRoom || 'home',
+    layout: currentLayout,
+    activeSlot: activeSlotIndex,
+    activeChat: activeChatSlug || slots[activeSlotIndex]?.slug || '',
+    theater: Boolean(theaterMode),
+    chatVisible: Boolean(chatVisible),
+    channels,
+    qualities: slots.map(s => s.manualQuality || 'max'),
+    overlayChats: slots.map((_, i) => Boolean(document.getElementById(`slotOverlayChat_${i}`)?.classList.contains('open'))),
+    savedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(LS_KEYS.SESSION, JSON.stringify(payload));
+  } catch (_) {}
+  try {
+    history.replaceState({ room: currentRoom }, '', buildSessionHash(currentRoom));
+  } catch (_) {}
+}
+
+function restoreLiveSessionState() {
+  const rawHash = window.location.hash || '';
+  const hashBase = rawHash.replace(/^#/, '').split('?')[0];
+  const hashQuery = rawHash.includes('?') ? rawHash.split('?')[1] : '';
+
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(LS_KEYS.SESSION) || 'null');
+  } catch (_) {}
+
+  let targetRoom = 'home';
+  let channels = ['', '', '', ''];
+  let layout = 1;
+  let activeSlot = 0;
+  let activeChat = '';
+  let qualities = ['max', 'max', 'max', 'max'];
+  let overlayChats = [false, false, false, false];
+  let restoreTheater = false;
+  let restoreChatVisible = true;
+
+  if (hashBase === 'live') {
+    targetRoom = 'live';
+    if (hashQuery) {
+      const p = new URLSearchParams(hashQuery);
+      const chParam = p.get('ch');
+      if (chParam) {
+        const parsed = chParam.split(',').slice(0, 4).map(extractSlug);
+        while (parsed.length < 4) parsed.push('');
+        channels = parsed;
+      }
+      const lParam = p.get('layout');
+      if (lParam) layout = lParam === 'spotlight' ? 'spotlight' : (parseInt(lParam, 10) || 1);
+      const sParam = parseInt(p.get('slot'), 10);
+      if (!Number.isNaN(sParam) && sParam >= 0 && sParam < 4) activeSlot = sParam;
+      activeChat = extractSlug(p.get('chat') || '');
+    }
+    if (saved && Array.isArray(saved.channels)) {
+      if (!channels.some(Boolean) && saved.channels.some(Boolean)) {
+        channels = saved.channels.slice(0, 4);
+        layout = saved.layout || layout;
+        activeSlot = typeof saved.activeSlot === 'number' ? saved.activeSlot : activeSlot;
+        activeChat = saved.activeChat || activeChat;
+      }
+      if (Array.isArray(saved.qualities)) qualities = saved.qualities.slice(0, 4);
+      if (Array.isArray(saved.overlayChats)) overlayChats = saved.overlayChats.slice(0, 4);
+      restoreTheater = Boolean(saved.theater);
+      if (typeof saved.chatVisible === 'boolean') restoreChatVisible = saved.chatVisible;
+    }
+  } else if (hashBase && document.getElementById(`room-${hashBase}`)) {
+    targetRoom = hashBase;
+  } else if (saved && saved.room && document.getElementById(`room-${saved.room}`)) {
+    targetRoom = saved.room;
+    if (targetRoom === 'live' && Array.isArray(saved.channels)) {
+      channels = saved.channels.slice(0, 4);
+      layout = saved.layout || 1;
+      activeSlot = typeof saved.activeSlot === 'number' ? saved.activeSlot : 0;
+      activeChat = saved.activeChat || '';
+      if (Array.isArray(saved.qualities)) qualities = saved.qualities.slice(0, 4);
+      if (Array.isArray(saved.overlayChats)) overlayChats = saved.overlayChats.slice(0, 4);
+      restoreTheater = Boolean(saved.theater);
+      if (typeof saved.chatVisible === 'boolean') restoreChatVisible = saved.chatVisible;
+    }
+  }
+
+  isRestoringSession = true;
+  try {
+    if (targetRoom !== 'home') {
+      roomHistoryStack = ['home', targetRoom];
+    } else {
+      roomHistoryStack = ['home'];
+    }
+    switchRoom(targetRoom, true);
+
+    if (targetRoom === 'live') {
+      setLayout(layout);
+
+      if (restoreTheater !== theaterMode) toggleTheater();
+      if (restoreChatVisible !== chatVisible) toggleChat();
+
+      channels.forEach((slug, idx) => {
+        if (slug) {
+          slots[idx].manualQuality = qualities[idx] || 'max';
+          loadChannelIntoSlot(idx, slug);
+          if (overlayChats[idx]) {
+            const panel = document.getElementById(`slotOverlayChat_${idx}`);
+            const btn = document.getElementById(`slotOverlayChatBtn_${idx}`);
+            if (panel && !panel.classList.contains('open')) {
+              panel.classList.add('open');
+              if (btn) btn.classList.add('fs-active');
+              connectSlotFloatingChat(idx);
+            }
+          }
+        }
+      });
+
+      if (activeSlot >= 0 && activeSlot < 4) {
+        setActiveSlot(activeSlot);
+      }
+      if (activeChat) {
+        activateChatTab(activeChat);
+      } else if (slots[activeSlotIndex]?.slug) {
+        activateChatTab(slots[activeSlotIndex].slug);
+      }
+      updateNowPlayingBar();
+      updateDockLiveDot();
+    }
+  } finally {
+    isRestoringSession = false;
+  }
+  saveLiveSessionState();
+}
+
 function switchRoom(room, fromPopState = false) {
   if (!room) room = 'home';
   const prevRoom = currentRoom;
@@ -3037,7 +3336,7 @@ function switchRoom(room, fromPopState = false) {
     roomHistoryStack.push(room);
     if (roomHistoryStack.length > 20) roomHistoryStack.shift();
     try {
-      history.pushState({ room }, '', `#${room}`);
+      history.pushState({ room }, '', buildSessionHash(room));
     } catch (_) {}
   }
 
@@ -3061,6 +3360,7 @@ function switchRoom(room, fromPopState = false) {
 
   if (room === 'clips') renderClips();
   if (room === 'settings') renderStatsUI();
+  saveLiveSessionState();
 }
 
 function goBackRoom() {
@@ -3098,7 +3398,7 @@ window.addEventListener('popstate', e => {
     openModal.classList.remove('open');
     return;
   }
-  const targetRoom = e.state?.room || (location.hash ? location.hash.replace('#', '') : 'home');
+  const targetRoom = e.state?.room || (location.hash ? location.hash.replace('#', '').split('?')[0] : 'home');
   if (document.getElementById(`room-${targetRoom}`)) {
     switchRoom(targetRoom, true);
   } else {
@@ -3305,6 +3605,350 @@ function triggerDoubleTapFeedback(idx, side, label) {
   badge._t = setTimeout(() => badge.classList.remove('show'), 650);
 }
 
+const KICK_PUSHER_WS = 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0-rc2&flash=false';
+const KNOWN_BOTS = new Set(['botrix', 'kickbot', 'streamelements', 'nightbot', 'moobot', 'fossabot']);
+
+function setSlotWsStatus(idx, isLive) {
+  const dot = document.getElementById(`slotWsDot_${idx}`);
+  if (dot) dot.classList.toggle('live', Boolean(isLive));
+}
+
+function disconnectSlotFloatingChat(idx) {
+  const slot = slots[idx];
+  if (!slot) return;
+  setSlotWsStatus(idx, false);
+  if (slot.chatPollTimer) {
+    clearInterval(slot.chatPollTimer);
+    slot.chatPollTimer = null;
+  }
+  if (slot.chatPingTimer) {
+    clearInterval(slot.chatPingTimer);
+    slot.chatPingTimer = null;
+  }
+  if (slot.chatReconnectTimer) {
+    clearTimeout(slot.chatReconnectTimer);
+    slot.chatReconnectTimer = null;
+  }
+  if (slot.chatWs) {
+    try {
+      slot.chatWs.onclose = null;
+      slot.chatWs.onerror = null;
+      slot.chatWs.close();
+    } catch (_) {}
+    slot.chatWs = null;
+  }
+  slot.chatQueue = [];
+  slot.chatRafPending = false;
+}
+
+function escapeHtmlSafe(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatKickEmotesText(rawContent) {
+  return escapeHtmlSafe(rawContent).replace(
+    /\[emote:(\d+):([^\]]+)\]/g,
+    '<img src="https://files.kick.com/emotes/$1/fullsize" alt="$2" style="height:1.25em;vertical-align:middle;margin:0 2px;" onerror="this.replaceWith(this.alt)">'
+  );
+}
+
+function formatKickSenderBadges(identity) {
+  const badges = identity?.badges;
+  if (!Array.isArray(badges) || !badges.length) return '';
+  let out = '';
+  for (let i = 0; i < badges.length; i++) {
+    const t = String(badges[i]?.type || '').toLowerCase();
+    if (t === 'broadcaster') out += '<span class="float-msg-badge">👑</span>';
+    else if (t === 'moderator') out += '<span class="float-msg-badge">⚔️</span>';
+    else if (t === 'vip') out += '<span class="float-msg-badge">💎</span>';
+    else if (t === 'verified') out += '<span class="float-msg-badge">✓</span>';
+    else if (t === 'subscriber' || t === 'founder') out += '<span class="float-msg-badge">★</span>';
+  }
+  return out;
+}
+
+function flushFloatingChatQueue(idx) {
+  const slot = slots[idx];
+  if (!slot) return;
+  slot.chatRafPending = false;
+
+  const feed = document.getElementById(`slotFloatingFeed_${idx}`);
+  const queue = slot.chatQueue;
+  if (!feed || !queue || !queue.length) return;
+
+  // During massive spam raids, keep the latest 25 messages per frame for locked 60fps smoothness
+  const batch = queue.length > 25 ? queue.slice(-25) : queue.slice();
+  slot.chatQueue = [];
+
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < batch.length; i++) {
+    const item = batch[i];
+    const line = document.createElement('div');
+    line.className = 'float-msg-line';
+    if (item.id) line.dataset.msgId = String(item.id);
+    const color = item.color || '#53fc18';
+    line.innerHTML = `${item.badgeHtml}<span class="float-msg-user" style="color:${escapeHtmlSafe(color)}">${escapeHtmlSafe(item.user)}:</span><span>${formatKickEmotesText(item.content)}</span>`;
+    frag.appendChild(line);
+  }
+  feed.appendChild(frag);
+
+  // Keep latest 13 lines visible so fast spam flows smoothly without DOM bloat
+  const excess = feed.children.length - 13;
+  for (let i = 0; i < excess; i++) {
+    if (feed.firstChild) feed.removeChild(feed.firstChild);
+  }
+}
+
+function appendFloatingChatMessage(idx, senderName, senderIdentity, content, msgId = null) {
+  const slot = slots[idx];
+  if (!slot || !content) return;
+
+  if (!slot.chatSeenIds) slot.chatSeenIds = new Set();
+  const dedupeKey = msgId ? String(msgId) : `${senderName}:${content}:${Math.floor(Date.now() / 1500)}`;
+  if (slot.chatSeenIds.has(dedupeKey)) return;
+  slot.chatSeenIds.add(dedupeKey);
+  if (slot.chatSeenIds.size > 600) {
+    const firstKey = slot.chatSeenIds.values().next().value;
+    slot.chatSeenIds.delete(firstKey);
+  }
+
+  const cleanUser = String(senderName || 'user').trim();
+  if (slot.hideBots && KNOWN_BOTS.has(cleanUser.toLowerCase())) return;
+
+  if (!slot.chatQueue) slot.chatQueue = [];
+  slot.chatQueue.push({
+    id: msgId,
+    user: cleanUser,
+    color: senderIdentity?.color || '#53fc18',
+    badgeHtml: formatKickSenderBadges(senderIdentity),
+    content
+  });
+
+  if (!slot.chatRafPending) {
+    slot.chatRafPending = true;
+    requestAnimationFrame(() => flushFloatingChatQueue(idx));
+  }
+}
+
+async function pollFloatingChatOnce(idx, initialLimit = 35) {
+  const slot = slots[idx];
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (!slot || !slot.channelId || !panel || !panel.classList.contains('open')) return;
+  // Skip HTTP polling when Pusher WebSocket is actively connected for 0ms latency
+  if (slot.chatWs && slot.chatWs.readyState === WebSocket.OPEN && initialLimit > 12) return;
+
+  try {
+    const res = await fetch(`${WORKER_PROXY}/kick/messages?channel_id=${encodeURIComponent(slot.channelId)}&_t=${Date.now()}`);
+    if (!res.ok) return;
+    const json = await res.json();
+    const rawList = json?.data?.messages || [];
+    const chronological = rawList.slice().reverse().slice(-initialLimit);
+    chronological.forEach(m => {
+      appendFloatingChatMessage(
+        idx,
+        m?.sender?.username,
+        m?.sender?.identity,
+        m?.content,
+        m?.id
+      );
+    });
+  } catch (_) {}
+}
+
+function startPusherSocketForSlot(idx, chatroomId, attempt = 0) {
+  const slot = slots[idx];
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (!slot || !chatroomId || !panel || !panel.classList.contains('open')) return;
+
+  if (slot.chatWs) {
+    try {
+      slot.chatWs.onclose = null;
+      slot.chatWs.close();
+    } catch (_) {}
+  }
+
+  const subscribeAll = ws => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    [`chatrooms.${chatroomId}.v2`, `chatrooms.${chatroomId}`].forEach(ch => {
+      ws.send(JSON.stringify({
+        event: 'pusher:subscribe',
+        data: { auth: '', channel: ch }
+      }));
+    });
+  };
+
+  try {
+    const ws = new WebSocket(KICK_PUSHER_WS);
+    slot.chatWs = ws;
+
+    ws.onopen = () => {
+      setSlotWsStatus(idx, true);
+      subscribeAll(ws);
+      if (slot.chatPingTimer) clearInterval(slot.chatPingTimer);
+      slot.chatPingTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ event: 'pusher:ping', data: {} }));
+        }
+      }, 20000);
+    };
+
+    ws.onmessage = ev => {
+      try {
+        const pkt = JSON.parse(ev.data);
+        if (pkt.event === 'pusher:connection_established') {
+          setSlotWsStatus(idx, true);
+          subscribeAll(ws);
+          return;
+        }
+        if (pkt.event === 'pusher:ping') {
+          ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+          return;
+        }
+        if (pkt.event && pkt.event.includes('ChatMessageEvent')) {
+          const payload = typeof pkt.data === 'string' ? JSON.parse(pkt.data) : pkt.data;
+          appendFloatingChatMessage(
+            idx,
+            payload?.sender?.username,
+            payload?.sender?.identity,
+            payload?.content,
+            payload?.id
+          );
+        } else if (pkt.event && pkt.event.includes('MessageDeletedEvent')) {
+          const payload = typeof pkt.data === 'string' ? JSON.parse(pkt.data) : pkt.data;
+          const delId = payload?.message?.id;
+          if (delId) {
+            const feed = document.getElementById(`slotFloatingFeed_${idx}`);
+            const target = feed?.querySelector(`[data-msg-id="${delId}"]`);
+            if (target) target.remove();
+          }
+        }
+      } catch (_) {}
+    };
+
+    ws.onclose = () => {
+      setSlotWsStatus(idx, false);
+      if (slot.chatPingTimer) {
+        clearInterval(slot.chatPingTimer);
+        slot.chatPingTimer = null;
+      }
+      if (panel.classList.contains('open') && slot.chatroomId === chatroomId) {
+        const delay = Math.min(3000, 350 * Math.pow(1.6, attempt));
+        slot.chatReconnectTimer = setTimeout(() => {
+          startPusherSocketForSlot(idx, chatroomId, attempt + 1);
+        }, delay);
+      }
+    };
+
+    ws.onerror = () => {
+      try { ws.close(); } catch (_) {}
+    };
+  } catch (_) {
+    setSlotWsStatus(idx, false);
+  }
+}
+
+async function connectSlotFloatingChat(idx) {
+  const slot = slots[idx];
+  const feed = document.getElementById(`slotFloatingFeed_${idx}`);
+  const offFrame = document.getElementById(`slotOfficialFrame_${idx}`);
+  if (!slot || !slot.slug || !feed) return;
+
+  disconnectSlotFloatingChat(idx);
+  slot.chatSeenIds = new Set();
+  slot.chatQueue = [];
+  feed.innerHTML = '';
+
+  if (offFrame) {
+    offFrame.src = `https://kick.com/popout/${encodeURIComponent(slot.slug)}/chat`;
+  }
+
+  let meta = channelMetaCache[slot.slug];
+  if (!meta) {
+    try { meta = await fetchKickChannel(slot.slug); } catch (_) {}
+  }
+  const channelId = meta?.id || slot.channelId;
+  const chatroomId = meta?.chatroom?.id || slot.chatroomId;
+  slot.channelId = channelId;
+  slot.chatroomId = chatroomId;
+
+  // 1) Instant backfill + 650ms fallback poller ONLY when WebSocket is disconnected
+  if (channelId) {
+    pollFloatingChatOnce(idx, 12);
+    slot.chatPollTimer = setInterval(() => {
+      pollFloatingChatOnce(idx, 45);
+    }, 650);
+  }
+
+  // 2) Primary 0ms Real-Time Pusher WebSocket (handles heavy spam at 60fps)
+  if (chatroomId) {
+    startPusherSocketForSlot(idx, chatroomId, 0);
+  }
+}
+
+function toggleSlotOverlayChat(idx) {
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  const btn = document.getElementById(`slotOverlayChatBtn_${idx}`);
+  if (!panel) return;
+  const isOpen = panel.classList.toggle('open');
+  if (btn) btn.classList.toggle('fs-active', isOpen);
+  if (isOpen && slots[idx].slug) {
+    connectSlotFloatingChat(idx);
+  } else {
+    disconnectSlotFloatingChat(idx);
+    const offFrame = document.getElementById(`slotOfficialFrame_${idx}`);
+    if (offFrame) offFrame.src = 'about:blank';
+  }
+  revealSlotHud(idx);
+  saveLiveSessionState();
+}
+
+function toggleFloatingChatMode(idx) {
+  const slot = slots[idx];
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  const modeBtn = document.getElementById(`slotChatModeBtn_${idx}`);
+  const offFrame = document.getElementById(`slotOfficialFrame_${idx}`);
+  if (!slot || !panel) return;
+
+  const isOfficial = panel.classList.toggle('official-mode');
+  slot.chatOverlayMode = isOfficial ? 'official' : 'realtime';
+  if (modeBtn) {
+    modeBtn.classList.toggle('active', isOfficial);
+    modeBtn.textContent = isOfficial ? '⚡ شفاف' : '🟢 Kick الرسمي';
+  }
+  if (isOfficial && offFrame && slot.slug && (!offFrame.src || offFrame.src === 'about:blank')) {
+    offFrame.src = `https://kick.com/popout/${encodeURIComponent(slot.slug)}/chat`;
+  }
+  revealSlotHud(idx);
+}
+
+function adjustFloatingChatFont(idx, delta) {
+  const slot = slots[idx];
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (!slot || !panel) return;
+  slot.chatFontSize = Math.max(11, Math.min(20, (slot.chatFontSize || 13.5) + delta));
+  panel.style.fontSize = `${slot.chatFontSize}px`;
+  revealSlotHud(idx);
+}
+
+function toggleFloatingChatSide(idx) {
+  const panel = document.getElementById(`slotOverlayChat_${idx}`);
+  if (panel) panel.classList.toggle('chat-left');
+  revealSlotHud(idx);
+}
+
+function toggleFloatingChatBots(idx) {
+  const slot = slots[idx];
+  const btn = document.getElementById(`slotBotFilterBtn_${idx}`);
+  if (!slot) return;
+  slot.hideBots = !slot.hideBots;
+  if (btn) btn.classList.toggle('active', slot.hideBots);
+  revealSlotHud(idx);
+}
+
 function toggleSlotVolumePopover(idx) {
   const wrap = document.getElementById(`slotVolWrap_${idx}`);
   if (wrap) wrap.classList.toggle('open');
@@ -3495,7 +4139,7 @@ function buildVideoGridDOM() {
     let lastTapX = 0;
 
     box.addEventListener('click', e => {
-      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom')) {
+      if (e.target.closest('.slot-hud-top') || e.target.closest('.slot-hud-bottom') || e.target.closest('.slot-overlay-chat')) {
         revealSlotHud(idx);
         return;
       }
@@ -3558,11 +4202,27 @@ function buildVideoGridDOM() {
 
       <div class="slot-dbltap-badge" id="slotDblBadge_${idx}">⏪ -10s</div>
 
+      <!-- 100% Transparent Real-Time Floating Chat + Official Kick Popout Mode -->
+      <div class="slot-overlay-chat" id="slotOverlayChat_${idx}">
+        <div class="slot-overlay-chat-head" onclick="event.stopPropagation()">
+          <span class="slot-overlay-mini-pill" title="حالة الاتصال اللحظي"><span class="slot-ws-dot" id="slotWsDot_${idx}"></span> فوري</span>
+          <button class="slot-overlay-mini-pill" id="slotChatModeBtn_${idx}" onclick="toggleFloatingChatMode(${idx})" title="التبديل بين الشات الشفاف وشات Kick الرسمي">🟢 Kick الرسمي</button>
+          <button class="slot-overlay-mini-pill" id="slotBotFilterBtn_${idx}" onclick="toggleFloatingChatBots(${idx})" title="فلترة البوتات">🤖</button>
+          <button class="slot-overlay-mini-pill" onclick="toggleFloatingChatSide(${idx})" title="يمين / يسار">⇄</button>
+          <button class="slot-overlay-mini-pill" onclick="adjustFloatingChatFont(${idx}, -1.5)" title="تصغير الخط">A-</button>
+          <button class="slot-overlay-mini-pill" onclick="adjustFloatingChatFont(${idx}, 1.5)" title="تكبير الخط">A+</button>
+          <button class="slot-overlay-mini-pill" onclick="toggleSlotOverlayChat(${idx})" title="إخفاء الشات">✕</button>
+        </div>
+        <div class="slot-floating-feed" id="slotFloatingFeed_${idx}"></div>
+        <iframe class="slot-overlay-official-frame" id="slotOfficialFrame_${idx}" src="about:blank" loading="lazy"></iframe>
+      </div>
+
       <!-- Kick-Style Interactive Bottom HUD + Green DVR Bar -->
       <div class="slot-hud-bottom" onclick="event.stopPropagation()">
         <div class="slot-hud-bottom-row">
           <div class="slot-hud-bottom-group">
             <button class="slot-mini-btn" onclick="toggleSlotPlayPause(${idx})" id="slotPlayBtn_${idx}" title="تشغيل/إيقاف">⏸️</button>
+            <button class="slot-mini-btn" onclick="toggleSlotOverlayChat(${idx})" id="slotOverlayChatBtn_${idx}" title="إظهار/إخفاء الشات الشفاف">💬</button>
 
             <div class="slot-vol-wrap" id="slotVolWrap_${idx}">
               <button class="slot-mini-btn" onclick="toggleSlotVolumePopover(${idx})" id="slotMuteBtn_${idx}" title="التحكم بمستوى الصوت">🔊</button>
@@ -3648,6 +4308,7 @@ function setActiveSlot(idx) {
   }
   applySmartBandwidth();
   updateDvrBarVisibility();
+  saveLiveSessionState();
 }
 
 function setLayout(layout) {
@@ -3662,6 +4323,7 @@ function setLayout(layout) {
   document.getElementById('autoDjWrap').style.display = isMulti ? 'inline-flex' : 'none';
   document.getElementById('syncBarToggleBtn').style.display = isMulti ? 'inline-flex' : 'none';
   applySmartBandwidth();
+  saveLiveSessionState();
 }
 
 function toggleSmartBandwidth() {
@@ -3758,11 +4420,19 @@ function clearSlot(idx) {
   document.getElementById(`slotLoading_${idx}`).style.display = 'none';
   slot.startedAt = 0;
   slot.viewers = 0;
+  slot.channelId = null;
+  slot.chatroomId = null;
+  disconnectSlotFloatingChat(idx);
+  const ovChat = document.getElementById(`slotOverlayChat_${idx}`);
+  if (ovChat) ovChat.classList.remove('open');
+  const ovFeed = document.getElementById(`slotFloatingFeed_${idx}`);
+  if (ovFeed) ovFeed.innerHTML = '';
   const ifr = document.getElementById(`slotIframe_${idx}`);
   ifr.style.display = 'none';
   ifr.src = 'about:blank';
   updateDockLiveDot();
   updateNowPlayingBar();
+  saveLiveSessionState();
 }
 
 function activateSlotFallbackEmbed(idx, slug) {
@@ -3816,9 +4486,16 @@ async function loadChannelIntoSlot(idx, rawSlug) {
   if (idx === activeSlotIndex) {
     activateChatTab(slug);
   }
+  saveLiveSessionState();
 
   if (globalStreamMode === 'embed') {
     activateSlotFallbackEmbed(idx, slug);
+    fetchKickChannel(slug).then(d => {
+      slot.channelId = d?.id || null;
+      slot.chatroomId = d?.chatroom?.id || null;
+      const ovPanel = document.getElementById(`slotOverlayChat_${idx}`);
+      if (ovPanel && ovPanel.classList.contains('open')) connectSlotFloatingChat(idx);
+    }).catch(() => {});
     updateNowPlayingBar();
     updateDockLiveDot();
     return;
@@ -3836,6 +4513,12 @@ async function loadChannelIntoSlot(idx, rawSlug) {
     if (rawStart) {
       const parsedStart = Date.parse(rawStart.includes('T') ? rawStart : rawStart.replace(' ', 'T') + 'Z');
       if (!Number.isNaN(parsedStart)) slot.startedAt = parsedStart;
+    }
+    slot.channelId = data.id || null;
+    slot.chatroomId = data.chatroom?.id || null;
+    const ovPanel = document.getElementById(`slotOverlayChat_${idx}`);
+    if (ovPanel && ovPanel.classList.contains('open')) {
+      connectSlotFloatingChat(idx);
     }
     updateSlotLiveStatsUI(idx);
 
@@ -3937,6 +4620,7 @@ function changeSlotQuality(idx, val) {
   const vid = document.getElementById(`slotVideo_${idx}`);
   slot.manualQuality = val;
   if (sel) sel.value = String(val);
+  saveLiveSessionState();
 
   if (!slot.hls) {
     showToast('⚠️ تغيير الجودة متاح في وضع البث المباشر (HLS)');
@@ -4182,11 +4866,13 @@ function activateChatTab(slug) {
   const f = document.getElementById(`chatFrame_${slug}`);
   if (b) b.classList.add('active');
   if (f) f.classList.add('active');
+  saveLiveSessionState();
 }
 
 function toggleChat() {
   chatVisible = !chatVisible;
   document.getElementById('stage').classList.toggle('chat-hidden', !chatVisible);
+  saveLiveSessionState();
 }
 
 function toggleTheater() {
@@ -4194,6 +4880,7 @@ function toggleTheater() {
   document.getElementById('stage').classList.toggle('theater', theaterMode);
   document.getElementById('theaterBtn').classList.toggle('active', theaterMode);
   revealSlotHud(activeSlotIndex);
+  saveLiveSessionState();
 }
 
 (function initChatResizer() {
@@ -5574,7 +6261,6 @@ async function handleKickOAuthCallback() {
 // ============================================================================
 // 11. INITIAL BOOT
 // ============================================================================
-try { history.replaceState({ room: 'home' }, '', '#home'); } catch (_) {}
 buildVideoGridDOM();
 setLanguage(prefs.lang);
 setTheme(prefs.theme);
@@ -5590,8 +6276,12 @@ setInterval(() => refreshAllStatuses(false), 60000);
 renderKickAuthUI();
 const initParam = new URLSearchParams(location.search).get('channel');
 handleKickOAuthCallback().then(handledChannel => {
-  if (!handledChannel && initParam) {
-    playChannelInActiveSlot(initParam);
+  if (!handledChannel) {
+    if (initParam) {
+      playChannelInActiveSlot(initParam);
+    } else {
+      restoreLiveSessionState();
+    }
   }
 });
 </script>
