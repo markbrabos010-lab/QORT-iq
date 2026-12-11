@@ -27,7 +27,7 @@ function ensureDebugBox() {
 function hlsDebug(msg) {
   try {
     const t = new Date().toISOString().slice(11, 19);
-    const line = `[${t}] ${String(msg).slice(0, 220)}`;
+    const line = `[${t}] ${String(msg).slice(0, 800)}`;
     window.__qortHlsDebug.events.push(line);
     if (window.__qortHlsDebug.events.length > 30) window.__qortHlsDebug.events.shift();
     const box = ensureDebugBox();
@@ -45,11 +45,29 @@ if (document.readyState === 'loading') {
 }
 // TEMPORARY diagnostics v6.5: catch any uncaught exception (e.g. a
 // throw inside Hls.js tick/startLoad would silently stall the pipeline).
+// v6.7: also log the STACK (top frames) - the RangeError needs the
+// exact recursive function name, not just the message.
 window.addEventListener('error', (e) => {
-  try { hlsDebug(`JS-ERR ${String(e.message || e.error || e.type).slice(0, 120)}`); } catch (_) {}
+  try {
+    let msg = String(e.message || e.error || e.type).slice(0, 120);
+    let stk = '';
+    try {
+      const s = String((e.error && e.error.stack) || '');
+      if (s) stk = ' :: ' + s.split('\n').slice(0, 4).join(' | ').slice(0, 600);
+    } catch (_) {}
+    hlsDebug(`JS-ERR ${msg}${stk}`);
+  } catch (_) {}
 });
 window.addEventListener('unhandledrejection', (e) => {
-  try { hlsDebug(`JS-REJ ${String(e.reason && (e.reason.message || e.reason)).slice(0, 120)}`); } catch (_) {}
+  try {
+    let msg = String(e.reason && (e.reason.message || e.reason)).slice(0, 120);
+    let stk = '';
+    try {
+      const s = String((e.reason && e.reason.stack) || '');
+      if (s) stk = ' :: ' + s.split('\n').slice(0, 4).join(' | ').slice(0, 600);
+    } catch (_) {}
+    hlsDebug(`JS-REJ ${msg}${stk}`);
+  } catch (_) {}
 });
 function shortSrc(u) {  try {
     const x = new URL(u);
