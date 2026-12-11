@@ -4390,6 +4390,10 @@ function applySmartBandwidth() {
 
 function destroySlotHls(idx) {
   const slot = slots[idx];
+  if (slot.blackScreenWatchdog) {
+    clearTimeout(slot.blackScreenWatchdog);
+    slot.blackScreenWatchdog = null;
+  }
   if (slot.hls) {
     try { slot.hls.destroy(); } catch (_) {}
     slot.hls = null;
@@ -4534,15 +4538,41 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       const hls = new Hls({
         loader: HybridCorsLoader,
         enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 300,
-        maxBufferLength: 300,
-        maxMaxBufferLength: 360
+        lowLatencyMode: false,
+        backBufferLength: 60,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 120,
+        fragLoadingMaxRetry: 3
       });
       slot.hls = hls;
       slot.mode = 'hls';
       hls.loadSource(playbackUrl);
       hls.attachMedia(vid);
+
+      let fragErrors = 0;
+      const clearWatchdog = () => {
+        if (slot.blackScreenWatchdog) {
+          clearTimeout(slot.blackScreenWatchdog);
+          slot.blackScreenWatchdog = null;
+        }
+      };
+
+      slot.blackScreenWatchdog = setTimeout(() => {
+        if (slot.hls === hls && (vid.videoWidth === 0 || vid.readyState < 2)) {
+          showToast(`⚠️ تعذر عرض فيديو HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
+          activateSlotFallbackEmbed(idx, slug);
+        }
+      }, 5500);
+
+      const onFrameReady = () => {
+        if (vid.videoWidth > 0) {
+          clearWatchdog();
+          vid.removeEventListener('playing', onFrameReady);
+          vid.removeEventListener('loadeddata', onFrameReady);
+        }
+      };
+      vid.addEventListener('playing', onFrameReady);
+      vid.addEventListener('loadeddata', onFrameReady);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_, manifestData) => {
         document.getElementById(`slotLoading_${idx}`).style.display = 'none';
@@ -4562,12 +4592,14 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         });
 
         if (sorted.length > 0) {
-          hls.currentLevel = sorted[0].idx;
-          hls.nextLevel = sorted[0].idx;
-          hls.loadLevel = sorted[0].idx;
-          sel.value = slot.manualQuality === 'max' ? 'max' : String(sorted[0].idx);
+          hls.currentLevel = -1;
+          sel.value = slot.manualQuality === 'max' ? 'max' : 'auto';
+          setTimeout(() => {
+            if (slot.hls === hls && slot.manualQuality === 'max') {
+              applySmartBandwidth();
+            }
+          }, 2000);
         }
-        applySmartBandwidth();
         vid.play().catch(() => {});
         updateDvrBarVisibility();
         revealSlotHud(idx);
@@ -4589,11 +4621,23 @@ async function loadChannelIntoSlot(idx, rawSlug) {
 
       let retries = 0;
       hls.on(Hls.Events.ERROR, (_, errData) => {
+        if (errData.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            errData.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+          fragErrors++;
+          if (fragErrors >= 3) {
+            clearWatchdog();
+            activateSlotFallbackEmbed(idx, slug);
+            return;
+          }
+        }
+
         if (errData.fatal) {
-          if (retries < 2) {
+          if (retries < 1) {
             retries++;
             hls.startLoad();
           } else {
+            clearWatchdog();
             activateSlotFallbackEmbed(idx, slug);
           }
         }
