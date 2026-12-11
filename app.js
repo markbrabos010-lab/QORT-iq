@@ -296,14 +296,34 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
   }
 
   abort() {
-    (this._manifestCtrls || []).forEach(c => { try { c.abort(); } catch (_) {} });
-    this._manifestCtrls = [];
-    super.abort();
+    // FIX v6.8: re-entrancy guard. The v6.7 stack trace proved this
+    // method recursed to "Maximum call stack size exceeded":
+    // destroy() -> abort() -> super.abort() -> FetchLoader calls
+    // callbacks.onAbort -> FragmentLoader.resetLoader/reject -> the
+    // stream controller destroys/aborts the loader again, re-entering
+    // abort()/destroy() synchronously until the stack blows. That throw
+    // killed the fragment load and left the controller stuck in
+    // FRAG_LOADING forever. A second abort/destroy while one is already
+    // running is now a no-op, and destroy() no longer calls this.abort()
+    // (polymorphic re-entry) - it inlines the controller abort instead.
+    if (this._aborting) return;
+    this._aborting = true;
+    try {
+      (this._manifestCtrls || []).forEach(c => { try { c.abort(); } catch (_) {} });
+      this._manifestCtrls = [];
+    } catch (_) {}
+    try { super.abort(); } catch (_) {}
+    this._aborting = false;
   }
 
   destroy() {
-    this.abort();
-    super.destroy();
+    if (this._destroyed) return;
+    this._destroyed = true;
+    try {
+      (this._manifestCtrls || []).forEach(c => { try { c.abort(); } catch (_) {} });
+      this._manifestCtrls = [];
+    } catch (_) {}
+    try { super.destroy(); } catch (_) {}
   }
 
   load(context, config, callbacks) {
