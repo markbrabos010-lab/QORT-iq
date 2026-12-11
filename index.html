@@ -2955,8 +2955,10 @@ function formatDuration(sec) {
 }
 
 // ============================================================================
-// 2. HYBRID CORS LOADER (M3U8 VIA WORKER, TS SEGMENTS DIRECT)
+// 2. SMART HYBRID CORS LOADER (M3U8 VIA WORKER + AUTO FULL-PROXY FOR SEGMENTS)
 // ============================================================================
+let forceFullHlsProxy = false;
+
 class HybridCorsLoader extends Hls.DefaultConfig.loader {
   load(context, config, callbacks) {
     const url = context.url || '';
@@ -2964,7 +2966,7 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
       context.type === 'manifest' ||
       context.type === 'level' ||
       url.includes('.m3u8');
-    if (isManifest && !url.startsWith(WORKER_PROXY)) {
+    if ((isManifest || forceFullHlsProxy) && !url.startsWith(WORKER_PROXY)) {
       context.url = proxiedUrl(url);
     }
     super.load(context, config, callbacks);
@@ -4625,7 +4627,12 @@ async function loadChannelIntoSlot(idx, rawSlug) {
             errData.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
           fragErrors++;
-          if (fragErrors >= 3) {
+          if (!forceFullHlsProxy) {
+            forceFullHlsProxy = true;
+            hls.startLoad();
+            return;
+          }
+          if (fragErrors >= 4) {
             clearWatchdog();
             activateSlotFallbackEmbed(idx, slug);
             return;
@@ -4633,7 +4640,11 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         }
 
         if (errData.fatal) {
-          if (retries < 1) {
+          if (!forceFullHlsProxy) {
+            forceFullHlsProxy = true;
+            retries++;
+            hls.startLoad();
+          } else if (retries < 2) {
             retries++;
             hls.startLoad();
           } else {
@@ -6305,6 +6316,15 @@ async function handleKickOAuthCallback() {
 // ============================================================================
 // 11. INITIAL BOOT
 // ============================================================================
+if (prefs.defaultMode) {
+  globalStreamMode = prefs.defaultMode;
+  const modeBtn = document.getElementById('globalStreamModeBtn');
+  if (modeBtn) {
+    modeBtn.textContent = globalStreamMode === 'hls' ? '⚡ بث مباشر (HLS)' : '🎬 مشغل Kick (Embed)';
+  }
+  const defSel = document.getElementById('settingsDefaultEngine');
+  if (defSel) defSel.value = globalStreamMode;
+}
 buildVideoGridDOM();
 setLanguage(prefs.lang);
 setTheme(prefs.theme);
