@@ -168,13 +168,14 @@ function formatDuration(sec) {
 // ============================================================================
 // 2. SMART HYBRID CORS LOADER (M3U8 RELATIVE REWRITER + AUTO SEGMENT FALLBACK)
 // ============================================================================
-// HLS fix (2026-12-12): route EVERYTHING through the Cloudflare Worker.
-// Kick/IVS issues per-request tokens bound to the fetching IP/session.
-// Fetching the manifest via the Worker but segments direct from the
-// browser mixes two different sessions, so fragments 403 / stall and
-// the player stays black. With full-proxy on, manifest + variants +
-// segments all come from the same Worker session.
-let forceFullHlsProxy = true;
+// HLS (2026-12-12, measured): the Cloudflare Worker takes 5-6s per
+// manifest (direct is 0.4s), and a live variant playlist takes 4-5s.
+// Routing EVERYTHING via the Worker made first frame ~14s and broke
+// live playlist polling, so the 12s timeout killed it. Hybrid is
+// correct: manifest/variant via Worker (master m3u8 has NO CORS
+// header, direct browser fetch is blocked), segments direct
+// (they DO send Access-Control-Allow-Origin: * and are faster).
+let forceFullHlsProxy = false;
 
 function unwrapProxiedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -1991,7 +1992,7 @@ function activateSlotFallbackEmbed(idx, slug) {
   const ifr = document.getElementById(`slotIframe_${idx}`);
   ifr.setAttribute('allow', 'autoplay *; fullscreen *; picture-in-picture *; encrypted-media *');
   ifr.setAttribute('referrerpolicy', 'no-referrer');
-  ifr.src = `https://player.kick.com/${encodeURIComponent(slug)}?autoplay=true&muted=false`;
+  ifr.src = `https://player.kick.com/${encodeURIComponent(slug)}?autoplay=true&muted=true`;
   ifr.style.display = 'block';
 
   const sel = document.getElementById(`slotQuality_${idx}`);
@@ -2089,7 +2090,16 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         backBufferLength: 60,
         maxBufferLength: 60,
         maxMaxBufferLength: 120,
-        fragLoadingMaxRetry: 3
+        // Worker manifests take 5-6s (measured) - Hls.js default
+        // manifest/level timeout is 10s, so slow mobile connections
+        // were aborted before the manifest ever parsed.
+        manifestLoadingTimeOut: 30000,
+        manifestLoadingMaxRetry: 3,
+        manifestLoadingRetryDelay: 1000,
+        levelLoadingTimeOut: 30000,
+        levelLoadingMaxRetry: 4,
+        fragLoadingTimeOut: 30000,
+        fragLoadingMaxRetry: 4
       });
       slot.hls = hls;
       slot.mode = 'hls';
@@ -2104,7 +2114,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
           showToast(`⚠️ تعذر تحميل بث HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
           activateSlotFallbackEmbed(idx, slug);
         }
-      }, 12000);
+      }, 30000);
       hls.on(Hls.Events.MANIFEST_PARSED, () => { manifestParsed = true; clearTimeout(manifestTimeout); });
 
       let fragErrors = 0;
@@ -2138,7 +2148,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
           showToast(`⚠️ تعذر عرض فيديو HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
           activateSlotFallbackEmbed(idx, slug);
         }
-      }, 15000);
+      }, 30000);
 
       const onFrameReady = () => {
         if (vid.videoWidth > 0) {
