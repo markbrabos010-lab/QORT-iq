@@ -1320,7 +1320,10 @@ async function pollFloatingChatOnce(idx, initialLimit = 35) {
   const slot = slots[idx];
   const panel = document.getElementById(`slotOverlayChat_${idx}`);
   if (!slot || !slot.channelId || !panel || !panel.classList.contains('open')) return;
-  if (slot.chatWs && slot.chatWs.readyState === WebSocket.OPEN && initialLimit > 12) return;
+  // FIX (chat freeze): same as the side chat - polling used to be skipped
+  // whenever the Pusher WebSocket was OPEN, so a connected-but-silent
+  // subscription froze the feed. Polling now always runs as a safety net;
+  // msgId dedup in appendFloatingChatMessage filters the overlap.
 
   try {
     const rawList = await fetchKickMessagesResilient(slot.channelId);
@@ -1453,7 +1456,8 @@ async function connectSlotFloatingChat(idx) {
   slot.channelId = channelId;
   slot.chatroomId = chatroomId;
 
-  // 1) Instant backfill + 650ms fallback poller ONLY when WebSocket is disconnected
+  // 1) Instant backfill + 650ms safety-net poller (always on - Pusher
+  // alone can go silently quiet, see pollFloatingChatOnce)
   if (channelId) {
     pollFloatingChatOnce(idx, 12);
     slot.chatPollTimer = setInterval(() => {
@@ -2589,7 +2593,11 @@ async function connectSideChatStream(slug) {
 
   const pollOnce = async (limit = 35) => {
     if (!channelId || sideChatConnections[slug] !== conn) return;
-    if (conn.ws && conn.ws.readyState === WebSocket.OPEN && limit > 15) return;
+    // FIX (chat freeze): polling used to be skipped whenever the Pusher
+    // WebSocket was OPEN - so if Pusher connected but the subscription
+    // silently delivered nothing, the feed froze while the status still
+    // said "connected live". Polling now always runs as a safety net;
+    // msgId dedup in appendSideChatMessage filters the overlap.
     const msgs = await fetchKickMessagesResilient(channelId);
     msgs.slice().reverse().slice(-limit).forEach(m => {
       appendSideChatMessage(slug, m?.sender?.username, m?.sender?.identity, m?.content, m?.id);
