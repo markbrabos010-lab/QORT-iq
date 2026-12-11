@@ -244,39 +244,40 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
 
     if (isManifest) {
       this._abortCtrl = new AbortController();
-      const fetchUrl = proxiedUrl(realUrl);
       const tStart = performance.now();
-
-      fetch(fetchUrl, { signal: this._abortCtrl.signal })
+      // Level (variant) playlists send Access-Control-Allow-Origin: *,
+      // so fetch them DIRECT - Worker adds ~1s and a round-trip on
+      // every live refresh. Master playlists have NO CORS header,
+      // so they MUST go via the Worker. Fall back to Worker if
+      // direct fails (CORS / network).
+      const directFirst = context.type === 'level';
+      const fetchManifest = (fetchUrl) => fetch(fetchUrl, { signal: this._abortCtrl.signal })
         .then(async res => {
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
-          }
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const txt = await res.text();
-          if (!txt || !txt.includes('#EXTM3U')) {
-            throw new Error('Invalid M3U8 payload');
-          }
+          if (!txt || !txt.includes('#EXTM3U')) throw new Error('Invalid M3U8 payload');
           const rewritten = rewriteClientM3u8(txt, realUrl);
           const now = performance.now();
           callbacks.onSuccess(
             { url: realUrl, data: rewritten },
-            {
-              aborted: false,
-              loaded: rewritten.length,
-              total: rewritten.length,
-              trequest: tStart,
-              tfirst: now,
-              tload: now,
-              bwEstimate: 8000000
-            },
-            context,
-            null
+            { aborted: false, loaded: rewritten.length, total: rewritten.length, trequest: tStart, tfirst: now, tload: now, bwEstimate: 8000000 },
+            context, null
           );
-        })
-        .catch(err => {
+        });
+      if (directFirst) {
+        fetchManifest(realUrl).catch(() => {
+          if (this._abortCtrl?.signal.aborted) return;
+          fetchManifest(proxiedUrl(realUrl)).catch(err => {
+            if (err?.name === 'AbortError') return;
+            callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
+          });
+        });
+      } else {
+        fetchManifest(proxiedUrl(realUrl)).catch(err => {
           if (err?.name === 'AbortError') return;
           callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
         });
+      }
       return;
     }
 
