@@ -29,7 +29,7 @@ function hlsDebug(msg) {
     const t = new Date().toISOString().slice(11, 19);
     const line = `[${t}] ${String(msg).slice(0, 220)}`;
     window.__qortHlsDebug.events.push(line);
-    if (window.__qortHlsDebug.events.length > 12) window.__qortHlsDebug.events.shift();
+    if (window.__qortHlsDebug.events.length > 30) window.__qortHlsDebug.events.shift();
     const box = ensureDebugBox();
     if (box) box.textContent = 'HLS-DBG\n' + window.__qortHlsDebug.events.join('\n');
   } catch (_) {}
@@ -43,8 +43,15 @@ if (document.readyState === 'loading') {
   ensureDebugBox();
   try { hlsDebug(`boot v6.1 HlsSupported=${typeof Hls !== 'undefined' && Hls.isSupported()}`); } catch (_) {}
 }
-function shortSrc(u) {
-  try {
+// TEMPORARY diagnostics v6.5: catch any uncaught exception (e.g. a
+// throw inside Hls.js tick/startLoad would silently stall the pipeline).
+window.addEventListener('error', (e) => {
+  try { hlsDebug(`JS-ERR ${String(e.message || e.error || e.type).slice(0, 120)}`); } catch (_) {}
+});
+window.addEventListener('unhandledrejection', (e) => {
+  try { hlsDebug(`JS-REJ ${String(e.reason && (e.reason.message || e.reason)).slice(0, 120)}`); } catch (_) {}
+});
+function shortSrc(u) {  try {
     const x = new URL(u);
     if (x.hostname.includes('workers.dev')) return x.hostname.split('.')[0];
     return x.hostname;
@@ -2334,7 +2341,14 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         try {
           const b = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : 0;
           const srcKind = vid.src ? (vid.src.startsWith('blob:') ? 'blob' : vid.src.split(':')[0]) : '-';
-          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} ns=${vid.networkState} src=${srcKind} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
+          let sc = '?', lsp = '?', nll = '?';
+          try {
+            sc = hls.streamController ? hls.streamController.state : 'no-sc';
+            const v = hls.liveSyncPosition;
+            lsp = (v === null || v === undefined) ? 'null' : v.toFixed(1);
+            nll = String(hls.nextLoadLevel);
+          } catch (_) {}
+          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} ns=${vid.networkState} src=${srcKind} sc=${sc} lsp=${lsp} nll=${nll} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
         } catch (_) {}
       };
       vid.addEventListener('playing', () => vidStateLine('VID-PLAYING'));
