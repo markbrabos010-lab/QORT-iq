@@ -11,21 +11,37 @@ const HLS_PROXY = 'https://qort-hls-v2.aliyaser2000aa.workers.dev';
 // so it is visible in screenshots and page text. No tokens are ever logged.
 // Remove once HLS is fixed.
 window.__qortHlsDebug = { events: [] };
+function ensureDebugBox() {
+  try {
+    let box = document.getElementById('qortHlsDebug');
+    if (!box && document.body) {
+      box = document.createElement('div');
+      box.id = 'qortHlsDebug';
+      box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;max-width:92vw;background:rgba(0,0,0,.82);color:#7CFC00;font:11px/1.5 monospace;direction:ltr;text-align:left;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:none;';
+      box.textContent = 'HLS-DBG (boot)';
+      document.body.appendChild(box);
+    }
+    return box;
+  } catch (_) { return null; }
+}
 function hlsDebug(msg) {
   try {
     const t = new Date().toISOString().slice(11, 19);
     const line = `[${t}] ${String(msg).slice(0, 220)}`;
     window.__qortHlsDebug.events.push(line);
     if (window.__qortHlsDebug.events.length > 12) window.__qortHlsDebug.events.shift();
-    let box = document.getElementById('qortHlsDebug');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'qortHlsDebug';
-      box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;max-width:92vw;background:rgba(0,0,0,.82);color:#7CFC00;font:11px/1.5 monospace;direction:ltr;text-align:left;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:none;';
-      document.body.appendChild(box);
-    }
-    box.textContent = 'HLS-DBG\n' + window.__qortHlsDebug.events.join('\n');
+    const box = ensureDebugBox();
+    if (box) box.textContent = 'HLS-DBG\n' + window.__qortHlsDebug.events.join('\n');
   } catch (_) {}
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    ensureDebugBox();
+    try { hlsDebug(`boot v6.1 HlsSupported=${typeof Hls !== 'undefined' && Hls.isSupported()}`); } catch (_) {}
+  });
+} else {
+  ensureDebugBox();
+  try { hlsDebug(`boot v6.1 HlsSupported=${typeof Hls !== 'undefined' && Hls.isSupported()}`); } catch (_) {}
 }
 function shortSrc(u) {
   try {
@@ -2027,6 +2043,7 @@ function clearSlot(idx) {
 }
 
 function activateSlotFallbackEmbed(idx, slug) {
+  hlsDebug(`FALLBACK-EMBED @${slug} slot=${idx}`);
   destroySlotHls(idx);
   const slot = slots[idx];
   slot.mode = 'embed';
@@ -2082,6 +2099,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
   saveLiveSessionState();
 
   if (globalStreamMode === 'embed') {
+    hlsDebug(`mode=embed setting -> embed @${slug}`);
     activateSlotFallbackEmbed(idx, slug);
     fetchKickChannel(slug).then(d => {
       slot.channelId = d?.id || null;
@@ -2116,7 +2134,9 @@ async function loadChannelIntoSlot(idx, rawSlug) {
     updateSlotLiveStatsUI(idx);
 
     const playbackUrl = data.playback_url || live?.playback_url;
+    hlsDebug(`channel @${slug} live=${slot.isLive} pbLen=${(playbackUrl || '').length} mode=${globalStreamMode}`);
     if (!slot.isLive || !playbackUrl) {
+      hlsDebug(`NO-PB live=${slot.isLive} pbLen=${(playbackUrl || '').length} -> embed @${slug}`);
       activateSlotFallbackEmbed(idx, slug);
       updateNowPlayingBar();
       updateDockLiveDot();
@@ -2302,9 +2322,11 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       vid.play().catch(() => {});
       revealSlotHud(idx);
     } else {
+      hlsDebug(`NO-HLS-NOR-NATIVE @${slug} -> embed`);
       activateSlotFallbackEmbed(idx, slug);
     }
   } catch (err) {
+    hlsDebug(`EXCEPTION @${slug}: ${(err && err.message) || err} -> embed`);
     activateSlotFallbackEmbed(idx, slug);
   }
 
