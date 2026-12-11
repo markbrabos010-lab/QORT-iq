@@ -2,11 +2,38 @@
 // QORT PRO — COMPLETE ENGINE (HLS + MULTI-VIEW + DVR + CLIPS + MONTAGE)
 // ============================================================================
 const WORKER_PROXY = 'https://twilight-glade-4cb7.aliyaser2000aa.workers.dev';
-// HLS-only Worker (minimal, no Referer/Origin, no Kick API): measured
-// 4.4-4.9s per master vs 6.3s on the old Worker (direct is 0.5s).
-// IVS delays ALL Cloudflare IPs, so a new Worker only shaves ~1.5s.
-// Kick API / OAuth / chat keep using WORKER_PROXY (it holds the secrets).
+// HLS-only Worker (minimal, no Referer/Origin, no Chrome UA needed for HLS).
 const HLS_PROXY = 'https://qort-hls-v2.aliyaser2000aa.workers.dev';
+
+// TEMPORARY HLS diagnostics (Dec 2026): the video fails in real browsers
+// while curl succeeds, and we cannot open DevTools there. Record the exact
+// failure (which URL won/lost, which Hls.js error) in a small on-screen box
+// so it is visible in screenshots and page text. No tokens are ever logged.
+// Remove once HLS is fixed.
+window.__qortHlsDebug = { events: [] };
+function hlsDebug(msg) {
+  try {
+    const t = new Date().toISOString().slice(11, 19);
+    const line = `[${t}] ${String(msg).slice(0, 220)}`;
+    window.__qortHlsDebug.events.push(line);
+    if (window.__qortHlsDebug.events.length > 12) window.__qortHlsDebug.events.shift();
+    let box = document.getElementById('qortHlsDebug');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'qortHlsDebug';
+      box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;max-width:92vw;background:rgba(0,0,0,.82);color:#7CFC00;font:11px/1.5 monospace;direction:ltr;text-align:left;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:none;';
+      document.body.appendChild(box);
+    }
+    box.textContent = 'HLS-DBG\n' + window.__qortHlsDebug.events.join('\n');
+  } catch (_) {}
+}
+function shortSrc(u) {
+  try {
+    const x = new URL(u);
+    if (x.hostname.includes('workers.dev')) return x.hostname.split('.')[0];
+    return x.hostname;
+  } catch { return 'bad-url'; }
+}
 const LS_KEYS = {
   FAVS: 'qort_pro_favorites_v2',
   SQUADS: 'qort_pro_squads_v2',
@@ -265,6 +292,10 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
       let settled = false;
       let failures = 0;
       candidates.forEach((fetchUrl, i) => {
+        const label = directFirst
+          ? (i === 0 ? 'direct' : shortSrc(fetchUrl))
+          : shortSrc(fetchUrl);
+        const t0 = performance.now();
         fetch(fetchUrl, { signal: ctrls[i].signal })
           .then(async res => {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -272,6 +303,7 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
             if (!txt || !txt.includes('#EXTM3U')) throw new Error('Invalid M3U8 payload');
             if (settled) return;
             settled = true;
+            hlsDebug(`OK ${context.type} via ${label} ${Math.round(performance.now() - t0)}ms`);
             ctrls.forEach((c, j) => { if (j !== i) { try { c.abort(); } catch (_) {} } });
             const rewritten = rewriteClientM3u8(txt, realUrl);
             const now = performance.now();
@@ -283,9 +315,11 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
           })
           .catch(err => {
             if (err?.name === 'AbortError') return;
+            hlsDebug(`FAIL ${context.type} ${label} ${Math.round(performance.now() - t0)}ms: ${err?.message || 'err'}`);
             failures++;
             if (failures >= candidates.length && !settled) {
               settled = true;
+              hlsDebug(`ALL-FAIL ${context.type}`);
               callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
             }
           });
@@ -2124,6 +2158,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       const manifestTimeout = setTimeout(() => {
         if (slot.hls === hls && !manifestParsed) {
           clearWatchdog();
+          hlsDebug(`TIMEOUT manifest 30s no-PARSED @${slug}`);
           showToast(`⚠️ تعذر تحميل بث HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
           activateSlotFallbackEmbed(idx, slug);
         }
@@ -2144,6 +2179,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         const nothingBuffered = vid.buffered.length === 0;
         const stuckPaused = vid.paused && vid.currentTime === 0;
         if (noFrame && (vid.readyState === 0 || nothingBuffered || stuckPaused)) {
+          hlsDebug(`WATCHDOG no-frame 30s w=${vid.videoWidth} rs=${vid.readyState} buf=${vid.buffered.length} paused=${vid.paused} t=${vid.currentTime}`);
           // First: the usual cause is autoplay-block, not a bad stream.
           // Retry muted before giving up to the official embed.
           if (vid.paused) {
@@ -2174,6 +2210,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       vid.addEventListener('loadeddata', onFrameReady);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_, manifestData) => {
+        hlsDebug(`PARSED levels=${(hls.levels || []).length} @${slug}`);
         document.getElementById(`slotLoading_${idx}`).style.display = 'none';
         const rawLevels = hls.levels || manifestData.levels || [];
         const sorted = rawLevels
@@ -2225,6 +2262,9 @@ async function loadChannelIntoSlot(idx, rawSlug) {
 
       let retries = 0;
       hls.on(Hls.Events.ERROR, (_, errData) => {
+        const code = errData?.response?.code || errData?.networkDetails?.status || '';
+        const urlHost = errData?.context?.url ? shortSrc(unwrapProxiedUrl(errData.context.url)) : '';
+        hlsDebug(`HLS-ERR ${errData?.type}/${errData?.details} fatal=${errData?.fatal} code=${code} ${urlHost} fragErr=${fragErrors} retry=${retries} fullProxy=${forceFullHlsProxy}`);
         if (errData.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
             errData.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
