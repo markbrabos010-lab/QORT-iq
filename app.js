@@ -323,9 +323,17 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
             ctrls.forEach((c, j) => { if (j !== i) { try { c.abort(); } catch (_) {} } });
             const rewritten = rewriteClientM3u8(txt, realUrl);
             const now = performance.now();
+            // hls.js 1.5.15 playlist-loader onSuccess does
+            // `stats.parsing.start = performance.now()` and reads
+            // `stats.loading.start/first` — a stats object WITHOUT
+            // `parsing`/`loading` throws "Cannot set properties of
+            // undefined (setting 'start')" inside onSuccess, which
+            // killed every manifest load (seen in HLS-DBG on a real
+            // phone: master OK in 156ms, then this exact error).
+            // Pass the full shape the built-in fetch loader creates.
             callbacks.onSuccess(
               { url: realUrl, data: rewritten },
-              { aborted: false, loaded: rewritten.length, total: rewritten.length, trequest: tStart, tfirst: now, tload: now, bwEstimate: 8000000 },
+              { aborted: false, loaded: rewritten.length, total: rewritten.length, trequest: tStart, tfirst: now, tload: now, retry: 0, bwEstimate: 8000000, loading: { first: tStart, start: tStart, total: rewritten.length, end: now }, parsing: { start: 0, end: 0 } },
               context, null
             );
           })
