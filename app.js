@@ -2288,6 +2288,38 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         }
       });
 
+      // TEMPORARY diagnostics v6.4: fragments never load (no FRAG-BUF,
+      // no HLS-ERR, video waiting at t=54.2 rs=0 buf=0). Log each
+      // pipeline stage so the next screenshot shows exactly where it stops.
+      hls.on(Hls.Events.MEDIA_ATTACHING, () => hlsDebug('MEDIA-ATTACHING'));
+      hls.on(Hls.Events.MEDIA_ATTACHED, () => hlsDebug('MEDIA-ATTACHED'));
+      hls.on(Hls.Events.BUFFER_CREATED, (_, d) => {
+        const tracks = d?.tracks ? Object.keys(d.tracks).join(',') : '?';
+        hlsDebug(`BUFFER-CREATED tracks=${tracks}`);
+      });
+      hls.on(Hls.Events.BUFFER_CODECS, (_, d) => hlsDebug(`BUFFER-CODECS ${d?.videoCodec || '-'} / ${d?.audioCodec || '-'}`));
+      let lvlLoadedLogged = false;
+      hls.on(Hls.Events.LEVEL_LOADED, (_, d) => {
+        if (!lvlLoadedLogged) {
+          lvlLoadedLogged = true;
+          const det = d?.details;
+          hlsDebug(`LEVEL-LOADED lvl=${d?.level} live=${det?.live} frags=${det?.fragments?.length} firstSn=${det?.fragments?.[0]?.sn} targetdur=${det?.targetduration} totaldur=${det?.totalduration?.toFixed(1)}`);
+        }
+      });
+      let fragLoadingLogged = false;
+      hls.on(Hls.Events.FRAG_LOADING, (_, d) => {
+        if (!fragLoadingLogged) {
+          fragLoadingLogged = true;
+          hlsDebug(`FRAG-LOADING sn=${d?.frag?.sn} lvl=${d?.frag?.level} start=${d?.frag?.start?.toFixed(1)} url=${d?.frag?.url ? shortSrc(d.frag.url) : '?'}`);
+        }
+      });
+      let fragLoadedLogged = false;
+      hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+        if (!fragLoadedLogged) {
+          fragLoadedLogged = true;
+          hlsDebug(`FRAG-LOADED sn=${d?.frag?.sn} lvl=${d?.frag?.level}`);
+        }
+      });
       // TEMPORARY diagnostics v6.3: manifest+levels load fine now but the
       // picture stays black. Log fragment buffering + live video state.
       let fragBufLogged = false;
@@ -2301,7 +2333,8 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       const vidStateLine = (tag) => {
         try {
           const b = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : 0;
-          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
+          const srcKind = vid.src ? (vid.src.startsWith('blob:') ? 'blob' : vid.src.split(':')[0]) : '-';
+          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} ns=${vid.networkState} src=${srcKind} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
         } catch (_) {}
       };
       vid.addEventListener('playing', () => vidStateLine('VID-PLAYING'));
