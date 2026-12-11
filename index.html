@@ -1427,6 +1427,59 @@ html, body {
   display: none;
 }
 .chat-frames iframe.active { display: block; }
+
+/* Native Real-Time Side Chat (Replaces X-Frame-Options blocked Kick iframe) */
+.side-chat-pane {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  background: var(--panel);
+  overflow: hidden;
+}
+.side-chat-pane.active {
+  display: flex;
+}
+.side-chat-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.25);
+  border-bottom: 1px solid var(--border);
+}
+.side-chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  scroll-behavior: smooth;
+}
+.side-chat-msg {
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  word-break: break-word;
+  animation: fadeIn 0.14s ease;
+}
+.side-chat-msg:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.side-chat-user {
+  font-weight: 800;
+  margin-inline-end: 5px;
+}
+.side-chat-text {
+  color: var(--text);
+}
+
 .chat-placeholder {
   position: absolute;
   inset: 0;
@@ -2955,19 +3008,117 @@ function formatDuration(sec) {
 }
 
 // ============================================================================
-// 2. SMART HYBRID CORS LOADER (M3U8 VIA WORKER + AUTO FULL-PROXY FOR SEGMENTS)
+// 2. SMART HYBRID CORS LOADER (M3U8 RELATIVE REWRITER + AUTO SEGMENT FALLBACK)
 // ============================================================================
 let forceFullHlsProxy = false;
 
+function unwrapProxiedUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    if (rawUrl.startsWith(WORKER_PROXY)) {
+      const u = new URL(rawUrl);
+      const inner = u.searchParams.get('url');
+      if (inner) return inner;
+    }
+  } catch (_) {}
+  return rawUrl;
+}
+
+function rewriteClientM3u8(text, baseUrl) {
+  return text.split(/\r?\n/).map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.startsWith('#')) {
+      if (trimmed.includes('URI="')) {
+        return line.replace(/URI="([^"]+)"/g, (_, rawUri) => {
+          try {
+            const abs = new URL(unwrapProxiedUrl(rawUri), baseUrl).href;
+            const target = (abs.includes('.m3u8') || forceFullHlsProxy) ? proxiedUrl(abs) : abs;
+            return `URI="${target}"`;
+          } catch {
+            return `URI="${rawUri}"`;
+          }
+        });
+      }
+      return line;
+    }
+    try {
+      const abs = new URL(unwrapProxiedUrl(trimmed), baseUrl).href;
+      return (abs.includes('.m3u8') || forceFullHlsProxy) ? proxiedUrl(abs) : abs;
+    } catch {
+      return line;
+    }
+  }).join('\n');
+}
+
 class HybridCorsLoader extends Hls.DefaultConfig.loader {
+  constructor(config) {
+    super(config);
+    this._abortCtrl = null;
+  }
+
+  abort() {
+    if (this._abortCtrl) {
+      try { this._abortCtrl.abort(); } catch (_) {}
+    }
+    super.abort();
+  }
+
+  destroy() {
+    this.abort();
+    super.destroy();
+  }
+
   load(context, config, callbacks) {
-    const url = context.url || '';
+    const rawUrl = context.url || '';
+    const realUrl = unwrapProxiedUrl(rawUrl);
     const isManifest =
       context.type === 'manifest' ||
       context.type === 'level' ||
-      url.includes('.m3u8');
-    if ((isManifest || forceFullHlsProxy) && !url.startsWith(WORKER_PROXY)) {
-      context.url = proxiedUrl(url);
+      realUrl.toLowerCase().includes('.m3u8');
+
+    if (isManifest) {
+      this._abortCtrl = new AbortController();
+      const fetchUrl = proxiedUrl(realUrl);
+      const tStart = performance.now();
+
+      fetch(fetchUrl, { signal: this._abortCtrl.signal })
+        .then(async res => {
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const txt = await res.text();
+          if (!txt || !txt.includes('#EXTM3U')) {
+            throw new Error('Invalid M3U8 payload');
+          }
+          const rewritten = rewriteClientM3u8(txt, realUrl);
+          const now = performance.now();
+          callbacks.onSuccess(
+            { url: realUrl, data: rewritten },
+            {
+              aborted: false,
+              loaded: rewritten.length,
+              total: rewritten.length,
+              trequest: tStart,
+              tfirst: now,
+              tload: now,
+              bwEstimate: 8000000
+            },
+            context,
+            null
+          );
+        })
+        .catch(err => {
+          if (err?.name === 'AbortError') return;
+          callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
+        });
+      return;
+    }
+
+    if (forceFullHlsProxy && !rawUrl.startsWith(WORKER_PROXY)) {
+      context.url = proxiedUrl(realUrl);
+    } else {
+      context.url = realUrl;
     }
     super.load(context, config, callbacks);
   }
@@ -3424,20 +3575,221 @@ function toggleLiveExtraTools() {
 }
 
 // ============================================================================
-// 5. KICK API & HOME DISCOVERY
+// 5. KICK API & HOME DISCOVERY (OFFICIAL PUBLIC API V1 + DIRECT V2 MERGE)
 // ============================================================================
+let trendingLiveSlugs = [];
+
+function normalizeMergedChannelData(slug, v1Ch, v2Data) {
+  const prev = channelMetaCache[slug] || {};
+  const v1Stream = v1Ch?.stream || null;
+  const v2Live = v2Data?.livestream || null;
+
+  const isLive = Boolean(
+    v1Stream ? v1Stream.is_live : (v2Live ? v2Live.is_live : prev.livestream?.is_live)
+  );
+  const playbackUrl =
+    v1Stream?.url ||
+    v2Data?.playback_url ||
+    v2Live?.playback_url ||
+    prev.playback_url ||
+    '';
+
+  const viewerCount =
+    v1Stream?.viewer_count ??
+    v2Live?.viewer_count ??
+    prev.livestream?.viewer_count ??
+    0;
+
+  const sessionTitle =
+    v1Ch?.stream_title ||
+    v2Live?.session_title ||
+    prev.livestream?.session_title ||
+    '';
+
+  const startTime =
+    v1Stream?.start_time ||
+    v2Live?.created_at ||
+    v2Live?.start_time ||
+    prev.livestream?.created_at ||
+    '';
+
+  const thumbUrl =
+    v1Stream?.thumbnail ||
+    v2Live?.thumbnail?.url ||
+    v1Ch?.banner_picture ||
+    v2Data?.banner_image?.url ||
+    prev.livestream?.thumbnail?.url ||
+    '';
+
+  const catName =
+    v1Ch?.category?.name ||
+    v2Live?.categories?.[0]?.name ||
+    prev.livestream?.categories?.[0]?.name ||
+    'Live';
+
+  const broadcasterUserId =
+    v1Ch?.broadcaster_user_id ||
+    v2Data?.user_id ||
+    v2Data?.user?.id ||
+    prev.broadcaster_user_id ||
+    null;
+
+  const profilePic =
+    v2Data?.user?.profile_pic ||
+    prev.user?.profile_pic ||
+    v1Ch?.banner_picture ||
+    'https://kick.com/img/default-profile-pictures/default2.jpeg';
+
+  const merged = {
+    id: v2Data?.id || prev.id || broadcasterUserId || null,
+    broadcaster_user_id: broadcasterUserId,
+    slug,
+    playback_url: playbackUrl,
+    chatroom: v2Data?.chatroom || prev.chatroom || null,
+    banner_image: { url: v1Ch?.banner_picture || v2Data?.banner_image?.url || prev.banner_image?.url || '' },
+    user: {
+      id: broadcasterUserId,
+      username: slug,
+      profile_pic: profilePic
+    },
+    livestream: isLive ? {
+      is_live: true,
+      session_title: sessionTitle,
+      viewer_count: viewerCount,
+      created_at: startTime,
+      start_time: startTime,
+      playback_url: playbackUrl,
+      thumbnail: { url: thumbUrl },
+      categories: [{ name: catName }]
+    } : null
+  };
+
+  channelMetaCache[slug] = merged;
+  return merged;
+}
+
+async function fetchKickV1Channel(slug) {
+  const headers = { Accept: 'application/json' };
+  if (typeof kickAuth !== 'undefined' && kickAuth?.access_token) {
+    headers.Authorization = `Bearer ${kickAuth.access_token}`;
+  }
+  const res = await fetch(`${WORKER_PROXY}/kick/channel?slug=${encodeURIComponent(slug)}`, { headers });
+  if (!res.ok) return null;
+  const json = await res.json();
+  const list = Array.isArray(json?.data) ? json.data : (json?.data ? [json.data] : []);
+  return list[0] || null;
+}
+
+async function fetchKickV2ChannelDirectOrProxy(slug) {
+  const targetUrl = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`;
+  // 1) Try direct browser fetch first (uses user's residential IP, bypasses datacenter WAF!)
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 4500);
+    const directRes = await fetch(targetUrl, {
+      headers: { Accept: 'application/json' },
+      signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    if (directRes.ok) {
+      return await directRes.json();
+    }
+  } catch (_) {}
+
+  // 2) Fallback via Cloudflare Worker CORS Proxy
+  try {
+    const proxyRes = await fetch(proxiedUrl(targetUrl), {
+      headers: { Accept: 'application/json' }
+    });
+    if (proxyRes.ok) {
+      return await proxyRes.json();
+    }
+  } catch (_) {}
+
+  return null;
+}
+
 async function fetchKickChannel(slug) {
-  const url = `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`;
-  const res = await fetch(proxiedUrl(url), { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  channelMetaCache[slug] = data;
-  return data;
+  const cleanSlug = extractSlug(slug);
+  if (!cleanSlug) throw new Error('Invalid channel slug');
+
+  const [v1Res, v2Res] = await Promise.allSettled([
+    fetchKickV1Channel(cleanSlug),
+    fetchKickV2ChannelDirectOrProxy(cleanSlug)
+  ]);
+
+  const v1Ch = v1Res.status === 'fulfilled' ? v1Res.value : null;
+  const v2Data = v2Res.status === 'fulfilled' ? v2Res.value : null;
+
+  if (!v1Ch && !v2Data) {
+    if (channelMetaCache[cleanSlug]) return channelMetaCache[cleanSlug];
+    throw new Error('Channel metadata unavailable');
+  }
+
+  return normalizeMergedChannelData(cleanSlug, v1Ch, v2Data);
+}
+
+async function fetchBatchKickV1Channels(slugs) {
+  if (!slugs.length) return;
+  try {
+    const headers = { Accept: 'application/json' };
+    if (typeof kickAuth !== 'undefined' && kickAuth?.access_token) {
+      headers.Authorization = `Bearer ${kickAuth.access_token}`;
+    }
+    const qs = slugs.map(s => `slug=${encodeURIComponent(s)}`).join('&');
+    const res = await fetch(`${WORKER_PROXY}/kick/channel?${qs}`, { headers });
+    if (!res.ok) return;
+    const json = await res.json();
+    const list = Array.isArray(json?.data) ? json.data : [];
+    list.forEach(ch => {
+      const s = extractSlug(ch?.slug);
+      if (s) normalizeMergedChannelData(s, ch, null);
+    });
+  } catch (_) {}
+}
+
+async function fetchTrendingKickLivestreams() {
+  try {
+    const headers = { Accept: 'application/json' };
+    if (typeof kickAuth !== 'undefined' && kickAuth?.access_token) {
+      headers.Authorization = `Bearer ${kickAuth.access_token}`;
+    }
+    const res = await fetch(`${WORKER_PROXY}/kick/livestreams?limit=16&sort=viewer_count`, { headers });
+    if (!res.ok) return;
+    const json = await res.json();
+    const list = Array.isArray(json?.data) ? json.data : [];
+    const found = [];
+    list.forEach(item => {
+      const s = extractSlug(item?.slug);
+      if (!s) return;
+      found.push(s);
+      normalizeMergedChannelData(s, {
+        broadcaster_user_id: item.broadcaster_user_id,
+        slug: s,
+        stream_title: item.stream_title,
+        category: item.category,
+        stream: {
+          is_live: true,
+          viewer_count: item.viewer_count,
+          thumbnail: item.thumbnail,
+          start_time: item.started_at || item.start_time,
+          url: item.playback_url || ''
+        }
+      }, null);
+    });
+    if (found.length) trendingLiveSlugs = found;
+  } catch (_) {}
 }
 
 async function refreshAllStatuses(manual = false) {
   const allSlugs = Array.from(new Set([...favorites, ...FEATURED_STREAMERS.map(f => f.slug)]));
-  await Promise.allSettled(allSlugs.map(slug => fetchKickChannel(slug)));
+
+  // Batch fetch official v1 status + trending streams + individual v2 metadata
+  await Promise.allSettled([
+    fetchBatchKickV1Channels(allSlugs),
+    fetchTrendingKickLivestreams(),
+    ...allSlugs.map(slug => fetchKickChannel(slug))
+  ]);
 
   slots.forEach((slot, idx) => {
     if (slot.slug && channelMetaCache[slot.slug]?.livestream) {
@@ -3466,7 +3818,7 @@ async function refreshAllStatuses(manual = false) {
 
 function renderHomeLiveCards() {
   const grid = document.getElementById('homeLiveCards');
-  const liveSlugs = Array.from(new Set([...favorites, ...FEATURED_STREAMERS.map(f => f.slug)]))
+  const liveSlugs = Array.from(new Set([...favorites, ...FEATURED_STREAMERS.map(f => f.slug), ...trendingLiveSlugs]))
     .filter(s => channelMetaCache[s]?.livestream?.is_live);
 
   document.getElementById('homeLiveCountBadge').textContent = `(${liveSlugs.length})`;
@@ -3736,18 +4088,39 @@ function appendFloatingChatMessage(idx, senderName, senderIdentity, content, msg
   }
 }
 
+async function fetchKickMessagesResilient(channelId) {
+  if (!channelId) return [];
+  // 1) Try direct browser fetch first (residential IP bypasses Kick WAF)
+  try {
+    const directRes = await fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(channelId)}/messages`, {
+      headers: { Accept: 'application/json' }
+    });
+    if (directRes.ok) {
+      const json = await directRes.json();
+      return json?.data?.messages || json?.messages || (Array.isArray(json?.data) ? json.data : []);
+    }
+  } catch (_) {}
+
+  // 2) Fallback via Worker /kick/messages
+  try {
+    const res = await fetch(`${WORKER_PROXY}/kick/messages?channel_id=${encodeURIComponent(channelId)}&_t=${Date.now()}`);
+    if (res.ok) {
+      const json = await res.json();
+      return json?.data?.messages || json?.messages || (Array.isArray(json?.data) ? json.data : []);
+    }
+  } catch (_) {}
+
+  return [];
+}
+
 async function pollFloatingChatOnce(idx, initialLimit = 35) {
   const slot = slots[idx];
   const panel = document.getElementById(`slotOverlayChat_${idx}`);
   if (!slot || !slot.channelId || !panel || !panel.classList.contains('open')) return;
-  // Skip HTTP polling when Pusher WebSocket is actively connected for 0ms latency
   if (slot.chatWs && slot.chatWs.readyState === WebSocket.OPEN && initialLimit > 12) return;
 
   try {
-    const res = await fetch(`${WORKER_PROXY}/kick/messages?channel_id=${encodeURIComponent(slot.channelId)}&_t=${Date.now()}`);
-    if (!res.ok) return;
-    const json = await res.json();
-    const rawList = json?.data?.messages || [];
+    const rawList = await fetchKickMessagesResilient(slot.channelId);
     const chronological = rawList.slice().reverse().slice(-initialLimit);
     chronological.forEach(m => {
       appendFloatingChatMessage(
@@ -4452,7 +4825,9 @@ function activateSlotFallbackEmbed(idx, slug) {
   vid.style.display = 'none';
 
   const ifr = document.getElementById(`slotIframe_${idx}`);
-  ifr.src = `https://player.kick.com/${encodeURIComponent(slug)}?autoplay=true`;
+  ifr.setAttribute('allow', 'autoplay *; fullscreen *; picture-in-picture *; encrypted-media *');
+  ifr.setAttribute('referrerpolicy', 'no-referrer');
+  ifr.src = `https://player.kick.com/${encodeURIComponent(slug)}?autoplay=true&muted=false`;
   ifr.style.display = 'block';
 
   const sel = document.getElementById(`slotQuality_${idx}`);
@@ -4560,11 +4935,11 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       };
 
       slot.blackScreenWatchdog = setTimeout(() => {
-        if (slot.hls === hls && (vid.videoWidth === 0 || vid.readyState < 2)) {
+        if (slot.hls === hls && vid.videoWidth === 0 && vid.readyState === 0 && vid.buffered.length === 0) {
           showToast(`⚠️ تعذر عرض فيديو HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
           activateSlotFallbackEmbed(idx, slug);
         }
-      }, 5500);
+      }, 15000);
 
       const onFrameReady = () => {
         if (vid.videoWidth > 0) {
@@ -4881,8 +5256,146 @@ function updateDockLiveDot() {
 }
 
 // ============================================================================
-// 7. MULTI-TAB CHAT & RESIZER
+// 7. MULTI-TAB REAL-TIME NATIVE CHAT & RESIZER
 // ============================================================================
+const sideChatConnections = {};
+
+function appendSideChatMessage(slug, senderName, senderIdentity, content, msgId = null) {
+  const pane = document.getElementById(`chatFrame_${slug}`);
+  const feed = document.getElementById(`sideChatFeed_${slug}`);
+  if (!pane || !feed || !content) return;
+
+  const conn = sideChatConnections[slug];
+  if (conn) {
+    if (!conn.seen) conn.seen = new Set();
+    const key = msgId ? String(msgId) : `${senderName}:${content}:${Math.floor(Date.now() / 1500)}`;
+    if (conn.seen.has(key)) return;
+    conn.seen.add(key);
+    if (conn.seen.size > 600) {
+      const first = conn.seen.values().next().value;
+      conn.seen.delete(first);
+    }
+  }
+
+  const wasNearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
+  const row = document.createElement('div');
+  row.className = 'side-chat-msg';
+  if (msgId) row.dataset.msgId = String(msgId);
+  const color = senderIdentity?.color || '#53fc18';
+  const badgeHtml = formatKickSenderBadges(senderIdentity);
+  row.innerHTML = `${badgeHtml}<span class="side-chat-user" style="color:${escapeHtmlSafe(color)}">${escapeHtmlSafe(senderName || 'user')}:</span><span class="side-chat-text">${formatKickEmotesText(content)}</span>`;
+  feed.appendChild(row);
+
+  while (feed.children.length > 140) {
+    feed.removeChild(feed.firstChild);
+  }
+  if (wasNearBottom) {
+    feed.scrollTop = feed.scrollHeight;
+  }
+}
+
+function disconnectSideChat(slug) {
+  const conn = sideChatConnections[slug];
+  if (!conn) return;
+  if (conn.pollTimer) clearInterval(conn.pollTimer);
+  if (conn.pingTimer) clearInterval(conn.pingTimer);
+  if (conn.reconnectTimer) clearTimeout(conn.reconnectTimer);
+  if (conn.ws) {
+    try {
+      conn.ws.onclose = null;
+      conn.ws.close();
+    } catch (_) {}
+  }
+  delete sideChatConnections[slug];
+}
+
+async function connectSideChatStream(slug) {
+  disconnectSideChat(slug);
+  const statusEl = document.getElementById(`sideChatStatus_${slug}`);
+  const feedEl = document.getElementById(`sideChatFeed_${slug}`);
+  if (feedEl) feedEl.innerHTML = '';
+  if (statusEl) statusEl.textContent = '🟡 جاري الاتصال بالشات المباشر...';
+
+  const conn = { seen: new Set(), ws: null, pollTimer: null, pingTimer: null, reconnectTimer: null };
+  sideChatConnections[slug] = conn;
+
+  let meta = channelMetaCache[slug];
+  if (!meta || (!meta.chatroom?.id && !meta.id)) {
+    try { meta = await fetchKickChannel(slug); } catch (_) {}
+  }
+  if (sideChatConnections[slug] !== conn) return;
+
+  const channelId = meta?.id || null;
+  const chatroomId = meta?.chatroom?.id || null;
+
+  const pollOnce = async (limit = 35) => {
+    if (!channelId || sideChatConnections[slug] !== conn) return;
+    if (conn.ws && conn.ws.readyState === WebSocket.OPEN && limit > 15) return;
+    const msgs = await fetchKickMessagesResilient(channelId);
+    msgs.slice().reverse().slice(-limit).forEach(m => {
+      appendSideChatMessage(slug, m?.sender?.username, m?.sender?.identity, m?.content, m?.id);
+    });
+  };
+
+  if (channelId) {
+    pollOnce(15);
+    conn.pollTimer = setInterval(() => pollOnce(40), 1500);
+  }
+
+  if (chatroomId) {
+    const startWs = (attempt = 0) => {
+      if (sideChatConnections[slug] !== conn) return;
+      try {
+        const ws = new WebSocket(KICK_PUSHER_WS);
+        conn.ws = ws;
+        const sub = () => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          [`chatrooms.${chatroomId}.v2`, `chatrooms.${chatroomId}`].forEach(ch => {
+            ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: ch } }));
+          });
+        };
+        ws.onopen = () => {
+          if (statusEl) statusEl.textContent = `🟢 شات @${slug} متصل لحظياً`;
+          sub();
+          if (conn.pingTimer) clearInterval(conn.pingTimer);
+          conn.pingTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ event: 'pusher:ping', data: {} }));
+          }, 20000);
+        };
+        ws.onmessage = ev => {
+          try {
+            const pkt = JSON.parse(ev.data);
+            if (pkt.event === 'pusher:connection_established') {
+              if (statusEl) statusEl.textContent = `🟢 شات @${slug} متصل لحظياً`;
+              sub();
+              return;
+            }
+            if (pkt.event === 'pusher:ping') {
+              ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+              return;
+            }
+            if (pkt.event && pkt.event.includes('ChatMessageEvent')) {
+              const payload = typeof pkt.data === 'string' ? JSON.parse(pkt.data) : pkt.data;
+              appendSideChatMessage(slug, payload?.sender?.username, payload?.sender?.identity, payload?.content, payload?.id);
+            }
+          } catch (_) {}
+        };
+        ws.onclose = () => {
+          if (conn.pingTimer) clearInterval(conn.pingTimer);
+          if (sideChatConnections[slug] === conn) {
+            if (statusEl) statusEl.textContent = '🟡 إعادة الاتصال بالشات...';
+            conn.reconnectTimer = setTimeout(() => startWs(attempt + 1), Math.min(3000, 400 * Math.pow(1.5, attempt)));
+          }
+        };
+        ws.onerror = () => { try { ws.close(); } catch (_) {} };
+      } catch (_) {}
+    };
+    startWs(0);
+  } else if (statusEl) {
+    statusEl.textContent = `💬 شات @${slug} جاهز للإرسال`;
+  }
+}
+
 function ensureChatTab(slug) {
   const tabs = document.getElementById('chatTabs');
   const frames = document.getElementById('chatFrames');
@@ -4896,10 +5409,18 @@ function ensureChatTab(slug) {
     btn.onclick = () => activateChatTab(slug);
     tabs.appendChild(btn);
 
-    const ifr = document.createElement('iframe');
-    ifr.id = `chatFrame_${slug}`;
-    ifr.src = `https://kick.com/popout/${encodeURIComponent(slug)}/chat`;
-    frames.appendChild(ifr);
+    const pane = document.createElement('div');
+    pane.className = 'side-chat-pane';
+    pane.id = `chatFrame_${slug}`;
+    pane.innerHTML = `
+      <div class="side-chat-status">
+        <span id="sideChatStatus_${slug}">🟡 جاري الاتصال بالشات...</span>
+        <a href="https://kick.com/popout/${encodeURIComponent(slug)}/chat" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-size:11px;">↗ نافذة Kick</a>
+      </div>
+      <div class="side-chat-feed" id="sideChatFeed_${slug}"></div>
+    `;
+    frames.appendChild(pane);
+    connectSideChatStream(slug);
   }
 }
 
@@ -4907,8 +5428,7 @@ let activeChatSlug = '';
 function reloadActiveSideChat() {
   const slug = activeChatSlug || slots[activeSlotIndex]?.slug;
   if (!slug) return;
-  const f = document.getElementById(`chatFrame_${slug}`);
-  if (f) f.src = `https://kick.com/popout/${encodeURIComponent(slug)}/chat`;
+  connectSideChatStream(slug);
   showToast(`🔄 تم تحديث شات @${slug}`);
 }
 
@@ -4916,7 +5436,7 @@ function activateChatTab(slug) {
   activeChatSlug = slug;
   updateChatComposerTarget();
   document.querySelectorAll('.chat-tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('#chatFrames iframe').forEach(f => f.classList.remove('active'));
+  document.querySelectorAll('#chatFrames .side-chat-pane, #chatFrames iframe').forEach(f => f.classList.remove('active'));
   const b = document.getElementById(`chatTab_${slug}`);
   const f = document.getElementById(`chatFrame_${slug}`);
   if (b) b.classList.add('active');
@@ -6218,6 +6738,15 @@ async function sendKickChatMessage() {
       showToast(`⚠️ تعذر الإرسال: ${errMsg}`);
       return;
     }
+
+    const myUserName = kickAuth?.user?.name || userProfile.kickUser || 'أنا';
+    const optimisticId = 'local_' + Date.now();
+    appendSideChatMessage(slug, myUserName, { color: '#53fc18', badges: [] }, content, optimisticId);
+    slots.forEach((s, i) => {
+      if (s.slug === slug) {
+        appendFloatingChatMessage(i, myUserName, { color: '#53fc18', badges: [] }, content, optimisticId);
+      }
+    });
 
     input.value = '';
     input.focus();
