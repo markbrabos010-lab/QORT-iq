@@ -224,13 +224,12 @@ function rewriteClientM3u8(text, baseUrl) {
 class HybridCorsLoader extends Hls.DefaultConfig.loader {
   constructor(config) {
     super(config);
-    this._abortCtrl = null;
+    this._manifestCtrls = [];
   }
 
   abort() {
-    if (this._abortCtrl) {
-      try { this._abortCtrl.abort(); } catch (_) {}
-    }
+    (this._manifestCtrls || []).forEach(c => { try { c.abort(); } catch (_) {} });
+    this._manifestCtrls = [];
     super.abort();
   }
 
@@ -248,41 +247,49 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
       realUrl.toLowerCase().includes('.m3u8');
 
     if (isManifest) {
-      this._abortCtrl = new AbortController();
       const tStart = performance.now();
-      // Level (variant) playlists send Access-Control-Allow-Origin: *,
-      // so fetch them DIRECT - Worker adds ~1s and a round-trip on
-      // every live refresh. Master playlists have NO CORS header,
-      // so they MUST go via the Worker. Fall back to Worker if
-      // direct fails (CORS / network).
+      // RACE (2026-12-12, measured on firas): IVS randomly HANGS
+      // Cloudflare IPs - same master via the new Worker took 40s+
+      // (timeout) once, then 5s on retry; old Worker 4.9s. Variant
+      // direct is also slow for some channels (firas 4.3s). A single
+      // fetch is a lottery ticket, so race two in parallel and take
+      // whichever answers first, aborting the loser:
+      // - master: new Worker vs old Worker
+      // - level (variant): direct vs new Worker
       const directFirst = context.type === 'level';
-      const fetchManifest = (fetchUrl) => fetch(fetchUrl, { signal: this._abortCtrl.signal })
-        .then(async res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const txt = await res.text();
-          if (!txt || !txt.includes('#EXTM3U')) throw new Error('Invalid M3U8 payload');
-          const rewritten = rewriteClientM3u8(txt, realUrl);
-          const now = performance.now();
-          callbacks.onSuccess(
-            { url: realUrl, data: rewritten },
-            { aborted: false, loaded: rewritten.length, total: rewritten.length, trequest: tStart, tfirst: now, tload: now, bwEstimate: 8000000 },
-            context, null
-          );
-        });
-      if (directFirst) {
-        fetchManifest(realUrl).catch(() => {
-          if (this._abortCtrl?.signal.aborted) return;
-          fetchManifest(proxiedUrl(realUrl)).catch(err => {
+      const candidates = directFirst
+        ? [realUrl, proxiedUrl(realUrl)]
+        : [proxiedUrl(realUrl), `${WORKER_PROXY}/?url=${encodeURIComponent(realUrl)}`];
+      const ctrls = candidates.map(() => new AbortController());
+      this._manifestCtrls = ctrls;
+      let settled = false;
+      let failures = 0;
+      candidates.forEach((fetchUrl, i) => {
+        fetch(fetchUrl, { signal: ctrls[i].signal })
+          .then(async res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const txt = await res.text();
+            if (!txt || !txt.includes('#EXTM3U')) throw new Error('Invalid M3U8 payload');
+            if (settled) return;
+            settled = true;
+            ctrls.forEach((c, j) => { if (j !== i) { try { c.abort(); } catch (_) {} } });
+            const rewritten = rewriteClientM3u8(txt, realUrl);
+            const now = performance.now();
+            callbacks.onSuccess(
+              { url: realUrl, data: rewritten },
+              { aborted: false, loaded: rewritten.length, total: rewritten.length, trequest: tStart, tfirst: now, tload: now, bwEstimate: 8000000 },
+              context, null
+            );
+          })
+          .catch(err => {
             if (err?.name === 'AbortError') return;
-            callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
+            failures++;
+            if (failures >= candidates.length && !settled) {
+              settled = true;
+              callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
+            }
           });
-        });
-      } else {
-        fetchManifest(proxiedUrl(realUrl)).catch(err => {
-          if (err?.name === 'AbortError') return;
-          callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
-        });
-      }
+      });
       return;
     }
 
