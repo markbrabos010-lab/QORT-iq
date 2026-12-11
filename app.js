@@ -5,76 +5,6 @@ const WORKER_PROXY = 'https://twilight-glade-4cb7.aliyaser2000aa.workers.dev';
 // HLS-only Worker (minimal, no Referer/Origin, no Chrome UA needed for HLS).
 const HLS_PROXY = 'https://qort-hls-v2.aliyaser2000aa.workers.dev';
 
-// TEMPORARY HLS diagnostics (Dec 2026): the video fails in real browsers
-// while curl succeeds, and we cannot open DevTools there. Record the exact
-// failure (which URL won/lost, which Hls.js error) in a small on-screen box
-// so it is visible in screenshots and page text. No tokens are ever logged.
-// Remove once HLS is fixed.
-window.__qortHlsDebug = { events: [] };
-function ensureDebugBox() {
-  try {
-    let box = document.getElementById('qortHlsDebug');
-    if (!box && document.body) {
-      box = document.createElement('div');
-      box.id = 'qortHlsDebug';
-      box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;max-width:92vw;background:rgba(0,0,0,.82);color:#7CFC00;font:11px/1.5 monospace;direction:ltr;text-align:left;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:none;';
-      box.textContent = 'HLS-DBG (boot)';
-      document.body.appendChild(box);
-    }
-    return box;
-  } catch (_) { return null; }
-}
-function hlsDebug(msg) {
-  try {
-    const t = new Date().toISOString().slice(11, 19);
-    const line = `[${t}] ${String(msg).slice(0, 800)}`;
-    window.__qortHlsDebug.events.push(line);
-    if (window.__qortHlsDebug.events.length > 30) window.__qortHlsDebug.events.shift();
-    const box = ensureDebugBox();
-    if (box) box.textContent = 'HLS-DBG\n' + window.__qortHlsDebug.events.join('\n');
-  } catch (_) {}
-}
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    ensureDebugBox();
-    try { hlsDebug(`boot v6.1 HlsSupported=${typeof Hls !== 'undefined' && Hls.isSupported()}`); } catch (_) {}
-  });
-} else {
-  ensureDebugBox();
-  try { hlsDebug(`boot v6.1 HlsSupported=${typeof Hls !== 'undefined' && Hls.isSupported()}`); } catch (_) {}
-}
-// TEMPORARY diagnostics v6.5: catch any uncaught exception (e.g. a
-// throw inside Hls.js tick/startLoad would silently stall the pipeline).
-// v6.7: also log the STACK (top frames) - the RangeError needs the
-// exact recursive function name, not just the message.
-window.addEventListener('error', (e) => {
-  try {
-    let msg = String(e.message || e.error || e.type).slice(0, 120);
-    let stk = '';
-    try {
-      const s = String((e.error && e.error.stack) || '');
-      if (s) stk = ' :: ' + s.split('\n').slice(0, 4).join(' | ').slice(0, 600);
-    } catch (_) {}
-    hlsDebug(`JS-ERR ${msg}${stk}`);
-  } catch (_) {}
-});
-window.addEventListener('unhandledrejection', (e) => {
-  try {
-    let msg = String(e.reason && (e.reason.message || e.reason)).slice(0, 120);
-    let stk = '';
-    try {
-      const s = String((e.reason && e.reason.stack) || '');
-      if (s) stk = ' :: ' + s.split('\n').slice(0, 4).join(' | ').slice(0, 600);
-    } catch (_) {}
-    hlsDebug(`JS-REJ ${msg}${stk}`);
-  } catch (_) {}
-});
-function shortSrc(u) {  try {
-    const x = new URL(u);
-    if (x.hostname.includes('workers.dev')) return x.hostname.split('.')[0];
-    return x.hostname;
-  } catch { return 'bad-url'; }
-}
 const LS_KEYS = {
   FAVS: 'qort_pro_favorites_v2',
   SQUADS: 'qort_pro_squads_v2',
@@ -353,10 +283,6 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
       let settled = false;
       let failures = 0;
       candidates.forEach((fetchUrl, i) => {
-        const label = directFirst
-          ? (i === 0 ? 'direct' : shortSrc(fetchUrl))
-          : shortSrc(fetchUrl);
-        const t0 = performance.now();
         fetch(fetchUrl, { signal: ctrls[i].signal })
           .then(async res => {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -364,7 +290,6 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
             if (!txt || !txt.includes('#EXTM3U')) throw new Error('Invalid M3U8 payload');
             if (settled) return;
             settled = true;
-            hlsDebug(`OK ${context.type} via ${label} ${Math.round(performance.now() - t0)}ms`);
             ctrls.forEach((c, j) => { if (j !== i) { try { c.abort(); } catch (_) {} } });
             const rewritten = rewriteClientM3u8(txt, realUrl);
             const now = performance.now();
@@ -373,8 +298,7 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
             // `stats.loading.start/first` — a stats object WITHOUT
             // `parsing`/`loading` throws "Cannot set properties of
             // undefined (setting 'start')" inside onSuccess, which
-            // killed every manifest load (seen in HLS-DBG on a real
-            // phone: master OK in 156ms, then this exact error).
+            // killed every manifest load.
             // Pass the full shape the built-in fetch loader creates.
             callbacks.onSuccess(
               { url: realUrl, data: rewritten },
@@ -384,11 +308,9 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
           })
           .catch(err => {
             if (err?.name === 'AbortError') return;
-            hlsDebug(`FAIL ${context.type} ${label} ${Math.round(performance.now() - t0)}ms: ${err?.message || 'err'}`);
             failures++;
             if (failures >= candidates.length && !settled) {
               settled = true;
-              hlsDebug(`ALL-FAIL ${context.type}`);
               callbacks.onError({ code: 0, text: err?.message || 'Manifest load failed' }, context, null, null);
             }
           });
@@ -2096,7 +2018,6 @@ function clearSlot(idx) {
 }
 
 function activateSlotFallbackEmbed(idx, slug) {
-  hlsDebug(`FALLBACK-EMBED @${slug} slot=${idx}`);
   destroySlotHls(idx);
   const slot = slots[idx];
   slot.mode = 'embed';
@@ -2152,7 +2073,6 @@ async function loadChannelIntoSlot(idx, rawSlug) {
   saveLiveSessionState();
 
   if (globalStreamMode === 'embed') {
-    hlsDebug(`mode=embed setting -> embed @${slug}`);
     activateSlotFallbackEmbed(idx, slug);
     fetchKickChannel(slug).then(d => {
       slot.channelId = d?.id || null;
@@ -2187,9 +2107,7 @@ async function loadChannelIntoSlot(idx, rawSlug) {
     updateSlotLiveStatsUI(idx);
 
     const playbackUrl = data.playback_url || live?.playback_url;
-    hlsDebug(`channel @${slug} live=${slot.isLive} pbLen=${(playbackUrl || '').length} mode=${globalStreamMode}`);
     if (!slot.isLive || !playbackUrl) {
-      hlsDebug(`NO-PB live=${slot.isLive} pbLen=${(playbackUrl || '').length} -> embed @${slug}`);
       activateSlotFallbackEmbed(idx, slug);
       updateNowPlayingBar();
       updateDockLiveDot();
@@ -2237,7 +2155,6 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       const manifestTimeout = setTimeout(() => {
         if (slot.hls === hls && !manifestParsed) {
           clearWatchdog();
-          hlsDebug(`TIMEOUT manifest 30s no-PARSED @${slug}`);
           showToast(`⚠️ تعذر تحميل بث HLS لـ @${slug} — جاري التحويل للمشغل الرسمي...`);
           activateSlotFallbackEmbed(idx, slug);
         }
@@ -2258,7 +2175,6 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         const nothingBuffered = vid.buffered.length === 0;
         const stuckPaused = vid.paused && vid.currentTime === 0;
         if (noFrame && (vid.readyState === 0 || nothingBuffered || stuckPaused)) {
-          hlsDebug(`WATCHDOG no-frame 30s w=${vid.videoWidth} rs=${vid.readyState} buf=${vid.buffered.length} paused=${vid.paused} t=${vid.currentTime}`);
           // First: the usual cause is autoplay-block, not a bad stream.
           // Retry muted before giving up to the official embed.
           if (vid.paused) {
@@ -2289,7 +2205,6 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       vid.addEventListener('loadeddata', onFrameReady);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_, manifestData) => {
-        hlsDebug(`PARSED levels=${(hls.levels || []).length} @${slug}`);
         document.getElementById(`slotLoading_${idx}`).style.display = 'none';
         const rawLevels = hls.levels || manifestData.levels || [];
         const sorted = rawLevels
@@ -2339,76 +2254,8 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         }
       });
 
-      // TEMPORARY diagnostics v6.4: fragments never load (no FRAG-BUF,
-      // no HLS-ERR, video waiting at t=54.2 rs=0 buf=0). Log each
-      // pipeline stage so the next screenshot shows exactly where it stops.
-      hls.on(Hls.Events.MEDIA_ATTACHING, () => hlsDebug('MEDIA-ATTACHING'));
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => hlsDebug('MEDIA-ATTACHED'));
-      hls.on(Hls.Events.BUFFER_CREATED, (_, d) => {
-        const tracks = d?.tracks ? Object.keys(d.tracks).join(',') : '?';
-        hlsDebug(`BUFFER-CREATED tracks=${tracks}`);
-      });
-      hls.on(Hls.Events.BUFFER_CODECS, (_, d) => hlsDebug(`BUFFER-CODECS ${d?.videoCodec || '-'} / ${d?.audioCodec || '-'}`));
-      let lvlLoadedLogged = false;
-      hls.on(Hls.Events.LEVEL_LOADED, (_, d) => {
-        if (!lvlLoadedLogged) {
-          lvlLoadedLogged = true;
-          const det = d?.details;
-          hlsDebug(`LEVEL-LOADED lvl=${d?.level} live=${det?.live} frags=${det?.fragments?.length} firstSn=${det?.fragments?.[0]?.sn} targetdur=${det?.targetduration} totaldur=${det?.totalduration?.toFixed(1)}`);
-        }
-      });
-      let fragLoadingLogged = false;
-      hls.on(Hls.Events.FRAG_LOADING, (_, d) => {
-        if (!fragLoadingLogged) {
-          fragLoadingLogged = true;
-          hlsDebug(`FRAG-LOADING sn=${d?.frag?.sn} lvl=${d?.frag?.level} start=${d?.frag?.start?.toFixed(1)} url=${d?.frag?.url ? shortSrc(d.frag.url) : '?'}`);
-        }
-      });
-      let fragLoadedLogged = false;
-      hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
-        if (!fragLoadedLogged) {
-          fragLoadedLogged = true;
-          hlsDebug(`FRAG-LOADED sn=${d?.frag?.sn} lvl=${d?.frag?.level}`);
-        }
-      });
-      // TEMPORARY diagnostics v6.3: manifest+levels load fine now but the
-      // picture stays black. Log fragment buffering + live video state.
-      let fragBufLogged = false;
-      hls.on(Hls.Events.FRAG_BUFFERED, (_, fragData) => {
-        if (!fragBufLogged) {
-          fragBufLogged = true;
-          const f = fragData?.frag;
-          hlsDebug(`FRAG-BUF sn=${f?.sn} lvl=${f?.level} start=${f?.start != null ? f.start.toFixed(1) : '?'} dur=${f?.duration}`);
-        }
-      });
-      const vidStateLine = (tag) => {
-        try {
-          const b = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : 0;
-          const srcKind = vid.src ? (vid.src.startsWith('blob:') ? 'blob' : vid.src.split(':')[0]) : '-';
-          let sc = '?', lsp = '?', nll = '?';
-          try {
-            sc = hls.streamController ? hls.streamController.state : 'no-sc';
-            const v = hls.liveSyncPosition;
-            lsp = (v === null || v === undefined) ? 'null' : v.toFixed(1);
-            nll = String(hls.nextLoadLevel);
-          } catch (_) {}
-          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} ns=${vid.networkState} src=${srcKind} sc=${sc} lsp=${lsp} nll=${nll} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
-        } catch (_) {}
-      };
-      vid.addEventListener('playing', () => vidStateLine('VID-PLAYING'));
-      vid.addEventListener('waiting', () => vidStateLine('VID-WAITING'));
-      vid.addEventListener('stalled', () => vidStateLine('VID-STALLED'));
-      vid.addEventListener('error', () => vidStateLine('VID-ERROR'));
-      const dbgIv = setInterval(() => {
-        if (slot.hls !== hls) { clearInterval(dbgIv); return; }
-        vidStateLine('VID-STATE');
-      }, 10000);
-
       let retries = 0;
       hls.on(Hls.Events.ERROR, (_, errData) => {
-        const code = errData?.response?.code || errData?.networkDetails?.status || '';
-        const urlHost = errData?.context?.url ? shortSrc(unwrapProxiedUrl(errData.context.url)) : '';
-        hlsDebug(`HLS-ERR ${errData?.type}/${errData?.details} fatal=${errData?.fatal} code=${code} ${urlHost} fragErr=${fragErrors} retry=${retries} fullProxy=${forceFullHlsProxy}`);
         if (errData.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
             errData.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
@@ -2446,11 +2293,9 @@ async function loadChannelIntoSlot(idx, rawSlug) {
       vid.play().catch(() => {});
       revealSlotHud(idx);
     } else {
-      hlsDebug(`NO-HLS-NOR-NATIVE @${slug} -> embed`);
       activateSlotFallbackEmbed(idx, slug);
     }
   } catch (err) {
-    hlsDebug(`EXCEPTION @${slug}: ${(err && err.message) || err} -> embed`);
     activateSlotFallbackEmbed(idx, slug);
   }
 
