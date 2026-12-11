@@ -2,6 +2,11 @@
 // QORT PRO — COMPLETE ENGINE (HLS + MULTI-VIEW + DVR + CLIPS + MONTAGE)
 // ============================================================================
 const WORKER_PROXY = 'https://twilight-glade-4cb7.aliyaser2000aa.workers.dev';
+// HLS-only Worker (minimal, no Referer/Origin, no Kick API): measured
+// 4.4-4.9s per master vs 6.3s on the old Worker (direct is 0.5s).
+// IVS delays ALL Cloudflare IPs, so a new Worker only shaves ~1.5s.
+// Kick API / OAuth / chat keep using WORKER_PROXY (it holds the secrets).
+const HLS_PROXY = 'https://qort-hls-v2.aliyaser2000aa.workers.dev';
 const LS_KEYS = {
   FAVS: 'qort_pro_favorites_v2',
   SQUADS: 'qort_pro_squads_v2',
@@ -148,7 +153,7 @@ function extractSlug(raw) {
 }
 
 function proxiedUrl(url) {
-  return `${WORKER_PROXY}/?url=${encodeURIComponent(url)}`;
+  return `${HLS_PROXY}/?url=${encodeURIComponent(url)}`;
 }
 
 function formatNum(n) {
@@ -180,7 +185,7 @@ let forceFullHlsProxy = false;
 function unwrapProxiedUrl(rawUrl) {
   if (!rawUrl) return '';
   try {
-    if (rawUrl.startsWith(WORKER_PROXY)) {
+    if (rawUrl.startsWith(WORKER_PROXY) || rawUrl.startsWith(HLS_PROXY)) {
       const u = new URL(rawUrl);
       const inner = u.searchParams.get('url');
       if (inner) return inner;
@@ -281,7 +286,7 @@ class HybridCorsLoader extends Hls.DefaultConfig.loader {
       return;
     }
 
-    if (forceFullHlsProxy && !rawUrl.startsWith(WORKER_PROXY)) {
+    if (forceFullHlsProxy && !rawUrl.startsWith(HLS_PROXY)) {
       context.url = proxiedUrl(realUrl);
     } else {
       context.url = realUrl;
