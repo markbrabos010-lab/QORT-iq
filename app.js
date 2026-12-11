@@ -2167,7 +2167,13 @@ async function loadChannelIntoSlot(idx, rawSlug) {
     if (Hls.isSupported()) {
       const hls = new Hls({
         loader: HybridCorsLoader,
-        enableWorker: true,
+        // FIX v6.6: the transmuxer Web Worker is the prime suspect.
+        // On the user's phone FRAG-LOADING starts, then two cross-origin
+        // "Script error." exceptions fire 1s and 3s later and the fragment
+        // NEVER completes (no FRAG-LOADED, no HLS-ERR, controller stuck
+        // in FRAG_LOADING for 30s). Transmux inline on the main thread
+        // instead of the blob worker.
+        enableWorker: false,
         lowLatencyMode: false,
         backBufferLength: 60,
         maxBufferLength: 60,
