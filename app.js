@@ -2288,6 +2288,31 @@ async function loadChannelIntoSlot(idx, rawSlug) {
         }
       });
 
+      // TEMPORARY diagnostics v6.3: manifest+levels load fine now but the
+      // picture stays black. Log fragment buffering + live video state.
+      let fragBufLogged = false;
+      hls.on(Hls.Events.FRAG_BUFFERED, (_, fragData) => {
+        if (!fragBufLogged) {
+          fragBufLogged = true;
+          const f = fragData?.frag;
+          hlsDebug(`FRAG-BUF sn=${f?.sn} lvl=${f?.level} start=${f?.start != null ? f.start.toFixed(1) : '?'} dur=${f?.duration}`);
+        }
+      });
+      const vidStateLine = (tag) => {
+        try {
+          const b = vid.buffered.length ? vid.buffered.end(vid.buffered.length - 1) : 0;
+          hlsDebug(`${tag} w=${vid.videoWidth} t=${vid.currentTime.toFixed(1)} rs=${vid.readyState} paused=${vid.paused} bufEnd=${b.toFixed(1)} rate=${vid.playbackRate} err=${vid.error ? vid.error.code : '-'}`);
+        } catch (_) {}
+      };
+      vid.addEventListener('playing', () => vidStateLine('VID-PLAYING'));
+      vid.addEventListener('waiting', () => vidStateLine('VID-WAITING'));
+      vid.addEventListener('stalled', () => vidStateLine('VID-STALLED'));
+      vid.addEventListener('error', () => vidStateLine('VID-ERROR'));
+      const dbgIv = setInterval(() => {
+        if (slot.hls !== hls) { clearInterval(dbgIv); return; }
+        vidStateLine('VID-STATE');
+      }, 10000);
+
       let retries = 0;
       hls.on(Hls.Events.ERROR, (_, errData) => {
         const code = errData?.response?.code || errData?.networkDetails?.status || '';
